@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "passiveranker-mcp"
+version = "0.1.0"
+description = "SEO article writing, scoring and WordPress publishing as a Python core package and an MCP server."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=1.2,<2",
+    "requests",
+    "beautifulsoup4",
+    "openai",
+]
+
+[project.optional-dependencies]
+detect = ["torch", "transformers", "sentencepiece"]
+dev = ["pytest"]
+
+[project.scripts]
+passiveranker-mcp = "passiveranker_mcp.server:main"
+
+[tool.setuptools]
+packages = [
+    "passiveranker_core",
+    "passiveranker_core.scoring",
+    "passiveranker_core.publishers",
+    "passiveranker_core.publishers.wordpress",
+    "passiveranker_core.writer",
+    "passiveranker_mcp",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
