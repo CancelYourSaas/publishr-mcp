@@ -1,7 +1,9 @@
 """PassiveRanker MCP server (stdio): write, score and publish SEO articles."""
 
+import functools
 import os
 import re
+import sys
 from typing import Any, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP
@@ -18,7 +20,18 @@ from passiveranker_core.scoring.seo_scorer import analyze_seo, as_dict, keyword_
 from passiveranker_core.writer import writer
 from passiveranker_core.writer.prompt import build_article_prompt
 
+from passiveranker_mcp import licence
+
 mcp = FastMCP("passiveranker")
+
+
+def paid(fn):
+    """Every tool is part of All-Access: refuse (a clear tool error) unless a valid key is present."""
+    @functools.wraps(fn)
+    def wrapped(*a, **kw):
+        licence.require(fn.__name__)
+        return fn(*a, **kw)
+    return wrapped
 
 WP_STATUSES = ("draft", "publish", "pending", "private")
 STATUSES = ("draft", "publish")
@@ -90,6 +103,7 @@ def _error(exc: Exception, secret: str = "") -> Dict[str, Any]:
 
 
 @mcp.tool()
+@paid
 def article_brief(
     keyword: str,
     secondary_keywords: Optional[List[str]] = None,
@@ -140,6 +154,7 @@ def article_brief(
 
 
 @mcp.tool()
+@paid
 def write_article(
     keyword: str,
     secondary_keywords: Optional[List[str]] = None,
@@ -176,6 +191,7 @@ def write_article(
 
 
 @mcp.tool()
+@paid
 def score_article(
     html: str,
     primary_keyword: str,
@@ -227,6 +243,7 @@ def score_article(
 
 
 @mcp.tool()
+@paid
 def ai_check(html: str, use_models: bool = False) -> Dict[str, Any]:
     """Check an article for AI-writing tells, free and local.
 
@@ -265,6 +282,7 @@ def _wp_test(site_url: Optional[str], username: Optional[str], app_password: Opt
 
 
 @mcp.tool()
+@paid
 def wordpress_test_connection(
     site_url: Optional[str] = None,
     username: Optional[str] = None,
@@ -323,6 +341,7 @@ def _wp_publish(
 
 
 @mcp.tool()
+@paid
 def wordpress_publish(
     title: str,
     html: str,
@@ -354,6 +373,7 @@ def wordpress_publish(
 
 
 @mcp.tool()
+@paid
 def publish_article(
     platform: str,
     title: str,
@@ -424,6 +444,7 @@ def publish_article(
 
 
 @mcp.tool()
+@paid
 def test_connection(
     platform: str,
     site_url: Optional[str] = None,
@@ -451,6 +472,19 @@ def test_connection(
 
 
 def main() -> None:
+    a = sys.argv[1:]
+    if a[:1] == ["login"]:
+        if len(a) != 2:
+            sys.exit("usage: passiveranker-mcp login <key>")
+        try:
+            licence.login(a[1])
+        except ValueError as e:
+            sys.exit(f"Licence key rejected: {e}")
+        print(licence.status())
+        return
+    if a[:1] == ["licence"]:
+        print(licence.status())
+        return
     mcp.run()
 
 

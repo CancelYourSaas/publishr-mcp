@@ -69,6 +69,16 @@ Credentials are all-or-nothing: either all the tool arguments or all the variabl
 The default model is `deepseek-chat` when the base URL is DeepSeek, otherwise `gpt-4o`.
 Set `WORDPRESS_VERIFY_SSL=0` only for local test sites with self-signed certificates.
 
+## All-Access
+
+This tool is part of All-Access. Every tool needs a key (`CYS1...`): `article_brief`, `write_article`, `score_article`,
+`ai_check`, `test_connection`, `publish_article` and the `wordpress_*` aliases.
+
+Add a key with `passiveranker-mcp login <key>` (for a uv checkout: `uv run passiveranker-mcp login <key>`), which stores it in
+`~/.config/cancelyoursaas/licence` (mode 0600). Or set the `CANCELYOURSAAS_KEY` env var, which wins over the file.
+Keys are verified offline. `passiveranker-mcp licence` shows the current status. Without a key, a gated tool refuses with a message
+saying how to get one: https://cancelyoursaas.com/#pricing
+
 ## Develop
 
 ```
