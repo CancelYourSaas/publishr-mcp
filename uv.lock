@@ -1184,6 +1184,7 @@ dependencies = [
     { name = "beautifulsoup4" },
     { name = "mcp" },
     { name = "openai" },
+    { name = "pyjwt" },
     { name = "requests" },
 ]
 
@@ -1202,6 +1203,7 @@ requires-dist = [
     { name = "beautifulsoup4" },
     { name = "mcp", specifier = ">=1.2,<2" },
     { name = "openai" },
+    { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "requests" },
     { name = "sentencepiece", marker = "extra == 'detect'" },

@@ -1,11 +1,11 @@
 # passiveranker-mcp
 
-SEO article writing, scoring and WordPress publishing, extracted from PassiveRanker as a reusable
+SEO article writing, scoring and blog publishing, extracted from PassiveRanker as a reusable
 Python package (`passiveranker_core`) and an MCP server (`passiveranker_mcp`).
 
 - Write: a battle-tested article prompt, or a one-call writer for any OpenAI-compatible LLM (OpenAI, DeepSeek).
 - Score: an on-page SEO scorer (0-100 with plain-language fixes) and a free local AI-writing check.
-- Publish: WordPress REST API with Application Passwords. Drafts by default. All outbound requests go
+- Publish: WordPress, Ghost, Notion, Shopify, HubSpot and any webhook. Drafts by default. All outbound requests go
   through an SSRF guard (private, loopback and carrier-grade NAT addresses are refused, redirects are re-validated).
 
 ## Install
@@ -44,10 +44,27 @@ No LLM key is needed for the default flow: `article_brief` hands the writing bri
 | `write_article` | Writes and scores an article with your own LLM key (`PASSIVERANKER_LLM_*`). |
 | `score_article` | On-page SEO score, factor scores and issues for an HTML article. |
 | `ai_check` | AI-writing checklist; `use_models=True` adds local detector scores (needs the `detect` extra). |
-| `wordpress_test_connection` | Verifies site URL and Application Password. |
-| `wordpress_publish` | Creates a post (draft unless `status` says otherwise), with categories and tags by name. |
+| `publish_article` | Publishes to `wordpress`, `ghost`, `notion`, `shopify`, `hubspot` or `webhook`. Draft unless `status="publish"`. |
+| `test_connection` | Checks the credentials for a platform without publishing. |
+| `wordpress_test_connection` | Alias of `test_connection` for WordPress. |
+| `wordpress_publish` | Alias of `publish_article` for WordPress, with categories and tags by name. |
 
-Prefer the `WP_*` environment variables over passing `app_password` as a tool argument: tool arguments land in the conversation transcript. Credentials are all-or-nothing: either all three tool arguments or all three variables, never mixed.
+## Publishing platforms
+
+Set the environment variables for the platform you use. You can also pass `site_url`, `secret` and `target_id` as tool arguments, but then no variable is read. Tool arguments land in the conversation transcript, so prefer the variables.
+
+| Platform | Environment variables | Drafts |
+|----------|-----------------------|--------|
+| WordPress | `WP_SITE_URL`, `WP_USERNAME`, `WP_APP_PASSWORD` | Yes |
+| Ghost | `GHOST_ADMIN_URL`, `GHOST_ADMIN_API_KEY` (`id:secret`) | Yes |
+| Notion | `NOTION_TOKEN`, `NOTION_DATABASE_ID` | No. A page is created in the database. |
+| Shopify | `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ACCESS_TOKEN`, optional `SHOPIFY_BLOG_ID` | Yes (unpublished) |
+| HubSpot | `HUBSPOT_ACCESS_TOKEN`, optional `HUBSPOT_CONTENT_GROUP_ID` | Yes. Needs Content Hub. |
+| Webhook | `PUBLISH_WEBHOOK_URL`, optional `PUBLISH_WEBHOOK_SECRET` | The endpoint decides. It receives `status`. |
+
+The webhook platform posts JSON to your own endpoint or to Zapier, Make or n8n. That covers Webflow, Framer, Wix, Squarespace, Next.js and custom CMSes: pass those names as `platform` too. `nextjs` and `customcms` get the custom CMS payload. The secret is sent as a Bearer token and an `X-API-Key` header. `test_connection` for a webhook only checks that the URL is public, because it cannot probe without posting.
+
+Credentials are all-or-nothing: either all the tool arguments or all the variables, never mixed.
 
 The default model is `deepseek-chat` when the base URL is DeepSeek, otherwise `gpt-4o`.
 Set `WORDPRESS_VERIFY_SSL=0` only for local test sites with self-signed certificates.

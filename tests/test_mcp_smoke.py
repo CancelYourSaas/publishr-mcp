@@ -7,7 +7,7 @@ from passiveranker_mcp import server
 
 EXPECTED = {
     "article_brief", "write_article", "score_article", "ai_check",
-    "wordpress_test_connection", "wordpress_publish",
+    "wordpress_test_connection", "wordpress_publish", "publish_article", "test_connection",
 }
 
 

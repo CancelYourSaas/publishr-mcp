@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP
 
+from passiveranker_core.publishers import dispatch
 from passiveranker_core.publishers.wordpress.rest_api_publisher import (
     WordPressCredentials,
     WordPressPost,
@@ -20,6 +21,21 @@ from passiveranker_core.writer.prompt import build_article_prompt
 mcp = FastMCP("passiveranker")
 
 WP_STATUSES = ("draft", "publish", "pending", "private")
+STATUSES = ("draft", "publish")
+
+# platform: (url env var, secret env var, target id env var, meta key for the target id, required parts)
+CREDS = {
+    "ghost": ("GHOST_ADMIN_URL", "GHOST_ADMIN_API_KEY", None, None, ("url", "secret")),
+    "notion": (None, "NOTION_TOKEN", "NOTION_DATABASE_ID", "database_id", ("secret", "target")),
+    "shopify": ("SHOPIFY_STORE_DOMAIN", "SHOPIFY_ACCESS_TOKEN", "SHOPIFY_BLOG_ID", "blog_id", ("url", "secret")),
+    "hubspot": (None, "HUBSPOT_ACCESS_TOKEN", "HUBSPOT_CONTENT_GROUP_ID", "content_group_id", ("secret",)),
+    "webhook": ("PUBLISH_WEBHOOK_URL", "PUBLISH_WEBHOOK_SECRET", None, None, ("url",)),
+}
+# Platforms whose publish has no draft state, with what happens instead.
+NO_DRAFT = {
+    "notion": "Notion has no draft state: the page was created in the database.",
+    "webhook": "The status was sent in the payload: your endpoint decides whether it is a draft.",
+}
 
 
 def _wp_publisher(site_url: Optional[str], username: Optional[str], app_password: Optional[str]):
@@ -46,6 +62,24 @@ def _wp_publisher(site_url: Optional[str], username: Optional[str], app_password
     return WordPressPublisher(creds), creds.app_password
 
 
+def _integration(platform: str, site_url: Optional[str], secret: Optional[str], target_id: Optional[str]):
+    """Credentials for a non-WordPress platform: all from args, or all from env vars, never mixed."""
+    url_env, secret_env, target_env, meta_key, required = CREDS[platform]
+    if any((site_url, secret, target_id)):
+        url, key, target = site_url, secret, target_id
+    else:
+        url, key, target = (os.getenv(env or "", "") for env in (url_env, secret_env, target_env))
+    given = {"url": url, "secret": key, "target": target}
+    if any(not given[part] for part in required):
+        envs = ", ".join(env for env in (url_env, secret_env, target_env) if env)
+        raise ValueError(
+            f"{platform} credentials missing or incomplete: pass site_url, secret and target_id as needed "
+            f"(arguments and environment variables are not mixed), or set {envs}."
+        )
+    meta = {meta_key: target} if meta_key and target else {}
+    return {"url": url, "api_key": key, "meta": meta}, key or ""
+
+
 def _error(exc: Exception, secret: str = "") -> Dict[str, Any]:
     """Error result that never echoes the secret back."""
     message = str(exc)
@@ -69,7 +103,7 @@ def article_brief(
 
     Returns a complete prompt (keyword placement, structure, linking, FAQ, sources, human-sounding
     style rules) plus the steps to follow afterwards: write the article, run score_article and fix
-    the listed issues, run ai_check and rewrite AI tells, then optionally wordpress_publish.
+    the listed issues, run ai_check and rewrite AI tells, then optionally publish_article.
 
     keyword: primary keyword (the title and H1 start with it).
     secondary_keywords: extra keywords to weave in naturally.
@@ -99,7 +133,7 @@ def article_brief(
         f"secondary_keywords={secondary!r}, title, meta_description, length_min={length_min}, "
         f"length_max={length_max}. Fix every issue it lists and re-score until the score is 90 or higher.\n"
         "2. Call ai_check with the final html. Rewrite sentences that use the flagged AI words and phrases.\n"
-        "3. Only if the user asked to publish, call wordpress_publish (it saves a draft by default).\n\n"
+        "3. Only if the user asked to publish, call publish_article (it saves a draft by default).\n\n"
         "BRIEF:\n" + prompt
     )
 
@@ -216,18 +250,7 @@ def ai_check(html: str, use_models: bool = False) -> Dict[str, Any]:
     return result
 
 
-@mcp.tool()
-def wordpress_test_connection(
-    site_url: Optional[str] = None,
-    username: Optional[str] = None,
-    app_password: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Check that a WordPress site accepts your Application Password. Nothing is written.
-
-    Arguments fall back to the environment variables WP_SITE_URL, WP_USERNAME and WP_APP_PASSWORD.
-    Create an Application Password in WordPress under Users, Profile. Private and local network
-    addresses are refused.
-    """
+def _wp_test(site_url: Optional[str], username: Optional[str], app_password: Optional[str]) -> Dict[str, Any]:
     secret = app_password or os.getenv("WP_APP_PASSWORD", "")
     try:
         publisher, secret = _wp_publisher(site_url, username, app_password)
@@ -241,31 +264,33 @@ def wordpress_test_connection(
 
 
 @mcp.tool()
-def wordpress_publish(
-    title: str,
-    html: str,
-    meta_description: str = "",
-    status: str = "draft",
-    categories: Optional[List[str]] = None,
-    tags: Optional[List[str]] = None,
-    slug: Optional[str] = None,
+def wordpress_test_connection(
     site_url: Optional[str] = None,
     username: Optional[str] = None,
     app_password: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Publish an article to WordPress through its REST API. Saves a DRAFT unless you say otherwise.
+    """Check that a WordPress site accepts your Application Password. Nothing is written.
 
-    title: post title. html: article HTML; the first H1 is dropped (WordPress renders the title)
-    and external images are copied into the media library. meta_description becomes the excerpt.
-    status: draft (default), publish, pending or private.
-    categories / tags: names, not IDs; existing ones are matched by name, missing ones are created
-    when the account is allowed to.
-    slug: optional URL slug.
-    site_url / username / app_password: fall back to WP_SITE_URL, WP_USERNAME, WP_APP_PASSWORD.
-
-    Returns ok, status, url and id of the new post, plus warnings (for example images skipped by the
-    10 MB / 20 per publish limits). Prefer the WP_* environment variables over passing app_password.
+    Alias of test_connection(platform="wordpress").
+    Arguments fall back to the environment variables WP_SITE_URL, WP_USERNAME and WP_APP_PASSWORD.
+    Create an Application Password in WordPress under Users, Profile. Private and local network
+    addresses are refused.
     """
+    return _wp_test(site_url, username, app_password)
+
+
+def _wp_publish(
+    title: str,
+    html: str,
+    meta_description: str,
+    status: str,
+    categories: Optional[List[str]],
+    tags: Optional[List[str]],
+    slug: Optional[str],
+    site_url: Optional[str],
+    username: Optional[str],
+    app_password: Optional[str],
+) -> Dict[str, Any]:
     secret = app_password or os.getenv("WP_APP_PASSWORD", "")
     if status not in WP_STATUSES:
         return {"ok": False, "error": f"status must be one of {', '.join(WP_STATUSES)}"}
@@ -293,6 +318,133 @@ def wordpress_publish(
         return {"ok": True, "status": status, "url": url, "id": (data or {}).get("id"), "warnings": warnings}
     except Exception as exc:
         return _error(exc, secret)
+
+
+
+@mcp.tool()
+def wordpress_publish(
+    title: str,
+    html: str,
+    meta_description: str = "",
+    status: str = "draft",
+    categories: Optional[List[str]] = None,
+    tags: Optional[List[str]] = None,
+    slug: Optional[str] = None,
+    site_url: Optional[str] = None,
+    username: Optional[str] = None,
+    app_password: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Publish an article to WordPress through its REST API. Saves a DRAFT unless you say otherwise.
+
+    Alias of publish_article(platform="wordpress").
+
+    title: post title. html: article HTML; the first H1 is dropped (WordPress renders the title)
+    and external images are copied into the media library. meta_description becomes the excerpt.
+    status: draft (default), publish, pending or private.
+    categories / tags: names, not IDs; existing ones are matched by name, missing ones are created
+    when the account is allowed to.
+    slug: optional URL slug.
+    site_url / username / app_password: fall back to WP_SITE_URL, WP_USERNAME, WP_APP_PASSWORD.
+
+    Returns ok, status, url and id of the new post, plus warnings (for example images skipped by the
+    10 MB / 20 per publish limits). Prefer the WP_* environment variables over passing app_password.
+    """
+    return _wp_publish(title, html, meta_description, status, categories, tags, slug, site_url, username, app_password)
+
+
+@mcp.tool()
+def publish_article(
+    platform: str,
+    title: str,
+    html: str,
+    meta_description: str = "",
+    status: str = "draft",
+    slug: Optional[str] = None,
+    tags: Optional[List[str]] = None,
+    categories: Optional[List[str]] = None,
+    featured_image_url: Optional[str] = None,
+    site_url: Optional[str] = None,
+    username: Optional[str] = None,
+    secret: Optional[str] = None,
+    target_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Publish an article to a blog platform. Saves a DRAFT unless you say otherwise.
+
+    platform: wordpress, ghost, notion, shopify, hubspot or webhook. The webhook platform also
+    accepts webflow, framer, wix, squarespace, nextjs and customcms (same endpoint, nextjs and
+    customcms get the custom CMS payload).
+    title, html: the article. meta_description becomes the excerpt. slug, tags and categories are optional
+    (WordPress takes names for categories and tags; Ghost and Shopify use tags; categories reach WordPress and webhooks).
+    featured_image_url: optional public image (Ghost, Notion, Shopify, HubSpot, webhook).
+    status: draft (default) or publish. WordPress also accepts pending and private.
+    Draft support: WordPress, Ghost, Shopify and HubSpot save real drafts. Notion has no draft state
+    (a page is created in the database). A webhook receives the status and decides.
+
+    Credentials come from arguments or environment variables, never mixed (if you pass any, no variable is read).
+    site_url / secret / target_id (username is WordPress only; its secret is the Application Password):
+    wordpress: WP_SITE_URL, WP_USERNAME, WP_APP_PASSWORD.
+    ghost: GHOST_ADMIN_URL, GHOST_ADMIN_API_KEY (id:secret).
+    notion: NOTION_TOKEN, NOTION_DATABASE_ID (target_id).
+    shopify: SHOPIFY_STORE_DOMAIN, SHOPIFY_ACCESS_TOKEN, SHOPIFY_BLOG_ID (optional target_id).
+    hubspot: HUBSPOT_ACCESS_TOKEN, HUBSPOT_CONTENT_GROUP_ID (optional target_id).
+    webhook: PUBLISH_WEBHOOK_URL, PUBLISH_WEBHOOK_SECRET (optional, sent as a Bearer and X-API-Key header).
+    Prefer environment variables: tool arguments land in the conversation transcript.
+
+    Returns ok, platform, status, url and id, plus a note when the platform has no draft state.
+    """
+    platform = platform.strip().lower()
+    if platform == "wordpress":
+        return {"platform": platform, **_wp_publish(title, html, meta_description, status, categories, tags, slug, site_url, username, secret)}
+    key = "webhook" if platform in dispatch.WEBHOOK_PLATFORM_SLUGS else platform
+    if key not in CREDS:
+        return {"ok": False, "error": f"platform must be one of wordpress, {', '.join(CREDS)}"}
+    if status not in STATUSES:
+        return {"ok": False, "error": f"status must be one of {', '.join(STATUSES)} for {platform}"}
+    try:
+        integration, secret = _integration(key, site_url, secret, target_id)
+        article = {
+            "title": title,
+            "content": html,
+            "meta_description": meta_description,
+            "slug": slug or "",
+            "tags": tags or [],
+            "categories": categories or [],
+            "featured_image_url": featured_image_url or "",
+        }
+        published = dispatch.publish(platform, article, integration, status)
+    except Exception as exc:
+        return _error(exc, secret or "")
+    result = {"ok": True, "platform": platform, "status": status, "url": published["url"], "id": published["post_id"]}
+    if key in NO_DRAFT:
+        result["note"] = NO_DRAFT[key]
+    return result
+
+
+@mcp.tool()
+def test_connection(
+    platform: str,
+    site_url: Optional[str] = None,
+    username: Optional[str] = None,
+    secret: Optional[str] = None,
+    target_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Check that your credentials for a platform work, without publishing anything.
+
+    platform and credentials: same as publish_article (arguments or environment variables).
+    The webhook platform cannot be probed without posting, so it only checks that the URL is a public http(s) address.
+    """
+    platform = platform.strip().lower()
+    if platform == "wordpress":
+        return {"platform": platform, **_wp_test(site_url, username, secret)}
+    key = "webhook" if platform in dispatch.WEBHOOK_PLATFORM_SLUGS else platform
+    if key not in CREDS:
+        return {"ok": False, "error": f"platform must be one of wordpress, {', '.join(CREDS)}"}
+    try:
+        integration, secret = _integration(key, site_url, secret, target_id)
+        ok, error = dispatch.check(platform, integration)
+    except Exception as exc:
+        return _error(exc, secret or "")
+    return {"ok": True, "platform": platform} if ok else {**_error(ValueError(error), secret), "platform": platform}
 
 
 def main() -> None:

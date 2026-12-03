@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "passiveranker-mcp"
 version = "0.1.0"
-description = "SEO article writing, scoring and WordPress publishing as a Python core package and an MCP server."
+description = "SEO article writing, scoring and blog publishing (WordPress, Ghost, Notion, Shopify, HubSpot, webhook) as a Python core package and an MCP server."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -13,6 +13,7 @@ dependencies = [
     "requests",
     "beautifulsoup4",
     "openai",
+    "pyjwt>=2.15.1",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +29,10 @@ packages = [
     "passiveranker_core.scoring",
     "passiveranker_core.publishers",
     "passiveranker_core.publishers.wordpress",
+    "passiveranker_core.publishers.ghost",
+    "passiveranker_core.publishers.notion",
+    "passiveranker_core.publishers.shopify",
+    "passiveranker_core.publishers.hubspot",
     "passiveranker_core.writer",
     "passiveranker_mcp",
 ]
