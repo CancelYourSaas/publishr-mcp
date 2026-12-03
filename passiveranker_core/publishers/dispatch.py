@@ -30,7 +30,10 @@ def publish(platform: str, article: Dict, integration: Dict, status: str = 'draf
     success, post_url, data = module.publish_article({**integration, 'integration_type': name}, article, status=status)
     if not success:
         raise RuntimeError((data or {}).get('error') or f'{platform} publishing failed')
-    return {'url': post_url or '', 'post_id': str((data or {}).get('id') or (data or {}).get('post_id') or '')}
+    result = {'url': post_url or '', 'post_id': str((data or {}).get('id') or (data or {}).get('post_id') or '')}
+    if (data or {}).get('warnings'):
+        result['warnings'] = data['warnings']
+    return result
 
 
 def check(platform: str, integration: Dict) -> Tuple[bool, str]:

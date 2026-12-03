@@ -35,9 +35,10 @@ def _headers(token: str) -> Dict[str, str]:
     }
 
 
-def _html_to_blocks(html: str, limit: int = 90) -> List[Dict]:
-    """Very small HTMLtoNotion blocks converter (paragraphs + headings)."""
+def _html_to_blocks(html: str, limit: int = 90) -> Tuple[List[Dict], List[str]]:
+    """Very small HTML to Notion blocks converter (paragraphs + headings)."""
     blocks: List[Dict] = []
+    warnings: List[str] = []
     # Split on block tags
     parts = re.split(r"(?i)(</?h[1-3][^>]*>|</?p[^>]*>|</?li[^>]*>)", html or "")
     buffer = ""
@@ -50,6 +51,8 @@ def _html_to_blocks(html: str, limit: int = 90) -> List[Dict]:
         if not text:
             return
         # Notion rich_text max ~2000
+        if len(text) > 1900:
+            warnings.append("Some text was cut at 1900 characters per block.")
         text = text[:1900]
         if mode == "h1":
             blocks.append({
@@ -76,7 +79,7 @@ def _html_to_blocks(html: str, limit: int = 90) -> List[Dict]:
                 "paragraph": {"rich_text": [{"type": "text", "text": {"content": text}}]},
             })
 
-    for part in parts:
+    for i, part in enumerate(parts):
         low = part.lower()
         if low.startswith("<h1"):
             flush()
@@ -96,9 +99,15 @@ def _html_to_blocks(html: str, limit: int = 90) -> List[Dict]:
         else:
             buffer += part
         if len(blocks) >= limit:
+            if html_to_plaintext("".join(parts[i + 1:])):
+                warnings.append(f"Content was cut after {limit} blocks.")
             break
     flush()
-    return blocks[:limit]
+    if len(blocks) > limit:
+        warnings.append(f"Content was cut after {limit} blocks.")
+    if re.search(r"<(ul|ol|table|blockquote|pre|img)\b", html or "", re.I):
+        warnings.append("Lists, tables, quotes, code and images were flattened to plain paragraphs.")
+    return blocks[:limit], sorted(set(warnings))
 
 
 def _title_property_name(api_root: str, token: str, database_id: str) -> str:
@@ -137,7 +146,7 @@ def publish_article(
     fields = article_fields(article)
     api_root = API_ROOT
     title_prop = _title_property_name(api_root, token, database_id)
-    children = _html_to_blocks(fields["content"])
+    children, warnings = _html_to_blocks(fields["content"])
 
     payload = {
         "parent": {"database_id": database_id},
@@ -161,7 +170,7 @@ def publish_article(
     data = resp.json()
     page_id = data.get("id")
     post_url = data.get("url") or f"https://www.notion.so/{(page_id or '').replace('-', '')}"
-    return True, post_url, {"id": page_id, "status": status}
+    return True, post_url, {"id": page_id, "status": status, "warnings": warnings}
 
 
 def test_connection(integration: Dict) -> Tuple[bool, str]:

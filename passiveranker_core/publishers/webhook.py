@@ -10,6 +10,7 @@ import json
 import logging
 import re
 from html import unescape
+from urllib.parse import urlparse
 import requests
 
 from passiveranker_core.safe_url import assert_public_http_url, safe_request
@@ -18,6 +19,14 @@ from passiveranker_core.scoring.citation_module import extract_faq_from_html
 logger = logging.getLogger(__name__)
 
 CUSTOM_CMS_NORMALIZED_SLUGS = {'customcms', 'nextjs', 'next', 'next.js'}
+
+
+def _redact(text: str, endpoint: str) -> str:
+    """Hide the endpoint's path and query (Zapier/Make/n8n URLs embed the secret) in text we return or log."""
+    parsed = urlparse(endpoint)
+    text = text.replace(endpoint, f'{parsed.scheme}://{parsed.hostname}/***')
+    secret_part = parsed.path + (f'?{parsed.query}' if parsed.query else '')
+    return text.replace(secret_part, '/***') if len(secret_part) > 1 else text
 
 
 def _extract_webhook_url(integration: Dict) -> Optional[str]:
@@ -317,37 +326,36 @@ def publish_article(
             timeout=30,
         )
     except requests.RequestException as exc:
-        logger.error(f"Webhook publish request failed: {str(exc)}")
-        return False, None, {'error': f'Webhook request failed: {str(exc)}'}
+        message = _redact(str(exc), endpoint)
+        logger.error(f"Webhook publish request failed: {message}")
+        return False, None, {'error': f'Webhook request failed: {message}'}
     except ValueError as exc:
-        return False, None, {'error': str(exc)}
+        return False, None, {'error': _redact(str(exc), endpoint)}
 
     response_data: Dict = {}
     try:
-        response_data = response.json()
+        parsed_body = response.json()
+        response_data = parsed_body if isinstance(parsed_body, dict) else {'raw_response': str(parsed_body)[:1000]}
     except ValueError:
         text = response.text.strip()
         if text:
             response_data = {'raw_response': text[:1000]}
 
     if response.status_code < 200 or response.status_code >= 300:
-        error_message = (
-            response_data.get('error')
-            if isinstance(response_data, dict) else None
-        ) or f'Webhook responded with status {response.status_code}'
-        return False, None, {'error': error_message, 'status_code': response.status_code, **response_data}
+        error_message = response_data.get('error') or f'Webhook responded with status {response.status_code}'
+        return False, None, {'error': _redact(str(error_message), endpoint), 'status_code': response.status_code}
 
-    post_url = None
-    if isinstance(response_data, dict):
-        post_url = (
-            response_data.get('post_url')
-            or response_data.get('url')
-            or response_data.get('permalink')
-            or response_data.get('link')
-        )
+    post_url = (
+        response_data.get('post_url')
+        or response_data.get('url')
+        or response_data.get('permalink')
+        or response_data.get('link')
+    )
 
+    # Never fall back to the endpoint itself: webhook URLs often embed a secret.
     if not post_url:
-        post_url = response.headers.get('Location') or endpoint
+        location = response.headers.get('Location') or ''
+        post_url = location if endpoint not in location else None
 
     return True, post_url, response_data
 

@@ -1,6 +1,9 @@
 """Ghost, Notion, Shopify, HubSpot and webhook publishers, the dispatcher and the MCP tools (HTTP mocked)."""
 
+import time
 from unittest.mock import patch
+
+import jwt
 
 import pytest
 
@@ -75,10 +78,10 @@ def test_notion_payload(http):
 
 def test_shopify_payload_is_unpublished_by_default(http):
     calls, routes = http
-    routes[("GET", "/blogs.json")] = Resp(200, {"blogs": [{"id": 7}]})
+    routes[("GET", "/blogs.json")] = Resp(200, {"blogs": [{"id": 7, "handle": "journal"}]})
     routes[("POST", "/blogs/7/articles.json")] = Resp(201, {"article": {"id": 9, "handle": "my-slug"}})
     out = dispatch.publish("shopify", {**ARTICLE, "tags": ["a", "b"]}, {"url": "my-shop", "api_key": "shpat_secret"})
-    assert out == {"url": "https://my-shop.myshopify.com/blogs/news/my-slug", "post_id": "9"}
+    assert out == {"url": "https://my-shop.myshopify.com/blogs/journal/my-slug", "post_id": "9"}
     article = _body(calls, "POST", "/blogs/7/articles.json")["article"]
     assert article["published"] is False and article["tags"] == "a, b" and article["handle"] == "my-slug"
     assert calls[0][1].startswith("https://my-shop.myshopify.com/admin/api/")
@@ -153,6 +156,7 @@ def test_mcp_publish_article_from_env_defaults_to_draft(http, monkeypatch):
     monkeypatch.setenv("SHOPIFY_STORE_DOMAIN", "my-shop.myshopify.com")
     monkeypatch.setenv("SHOPIFY_ACCESS_TOKEN", "shpat_env_secret")
     monkeypatch.setenv("SHOPIFY_BLOG_ID", "7")
+    routes[("GET", "/blogs/7.json")] = Resp(200, {"blog": {"id": 7, "handle": "journal"}})
     routes[("POST", "/blogs/7/articles.json")] = Resp(201, {"article": {"id": 9, "handle": "h"}})
     out = server.publish_article("Shopify", "T", "<p>x</p>", tags=["a"])
     assert out["ok"] and out["platform"] == "shopify" and out["status"] == "draft" and out["id"] == "9"
@@ -201,3 +205,118 @@ def test_wordpress_aliases_match_generic_tools(monkeypatch):
         monkeypatch.delenv(var, raising=False)
     assert server.test_connection("wordpress")["error"] == server.wordpress_test_connection()["error"]
     assert server.publish_article("wordpress", "t", "<p>x</p>")["ok"] is False
+
+
+def test_ghost_jwt_is_valid_and_tags_pass_through(http):
+    calls, routes = http
+    routes[("POST", "/posts/")] = Resp(201, {"posts": [{"id": "g1", "url": "u"}]})
+    dispatch.publish("ghost", {**ARTICLE, "tags": ["a", "b"], "target_keyword": "kw"}, {"url": "blog.example.com", "api_key": GHOST_KEY})
+    headers = calls[0][2]["headers"]
+    token = headers["Authorization"].removeprefix("Ghost ")
+    assert jwt.get_unverified_header(token) == {"alg": "HS256", "typ": "JWT", "kid": "abc123"}
+    claims = jwt.decode(token, bytes.fromhex("00" * 32), algorithms=["HS256"], audience="/admin/")
+    assert 0 < claims["exp"] - time.time() <= 300 and claims["iat"] <= time.time()
+    assert [t["name"] for t in _body(calls, "POST", "/posts/")["posts"][0]["tags"]] == ["a", "b", "kw"]
+
+
+def test_shopify_rejects_foreign_domains_and_surfaces_auth_errors(http):
+    calls, routes = http
+    for url in ("evil.example.com", "https://my-shop.myshopify.com.evil.com", "https://x@evil.com"):
+        with pytest.raises(RuntimeError, match="myshopify.com"):
+            dispatch.publish("shopify", ARTICLE, {"url": url, "api_key": "t"})
+    assert not calls
+    routes[("GET", "/blogs.json")] = Resp(401)
+    with pytest.raises(RuntimeError, match="rejected the access token"):
+        dispatch.publish("shopify", ARTICLE, {"url": "my-shop", "api_key": "t"})
+
+
+def test_notion_reports_truncation_and_flattening(http):
+    _, routes = http
+    routes[("GET", "/databases/12345678-1234-1234-1234-123456789012")] = Resp(200, {})
+    routes[("POST", "/pages")] = Resp(200, {"id": "p1", "url": "u"})
+    integ = {"api_key": "t", "meta": {"database_id": "12345678123412341234123456789012"}}
+    out = dispatch.publish("notion", {**ARTICLE, "content": "<p>short</p>"}, integ)
+    assert "warnings" not in out
+    big = "<p>" + "y" * 2000 + "</p>" + "".join(f"<p>para {i}</p>" for i in range(100)) + "<ul><li>x</li></ul>"
+    out = dispatch.publish("notion", {**ARTICLE, "content": big}, integ)
+    assert len(out["warnings"]) == 3 and any("90 blocks" in w for w in out["warnings"])
+
+
+def test_webhook_never_returns_endpoint_and_redacts_errors(http):
+    _, routes = http
+    endpoint = "https://hooks.zapier.com/hooks/catch/123/SECRETPATH/"
+    routes[("POST", "/SECRETPATH/")] = Resp(200, {})
+    out = dispatch.publish("webhook", ARTICLE, {"url": endpoint})
+    assert out["url"] == "" and "SECRETPATH" not in str(out)
+    routes[("POST", "/SECRETPATH/")] = Resp(500, {"error": f"failed posting to {endpoint}"})
+    with pytest.raises(RuntimeError) as exc:
+        dispatch.publish("webhook", ARTICLE, {"url": endpoint})
+    assert "SECRETPATH" not in str(exc.value)
+
+
+def test_webhook_request_exception_is_redacted(http):
+    import requests
+
+    endpoint = "https://hooks.example.com/hooks/SECRETPATH?token=abc"
+    with patch("passiveranker_core.safe_url.requests.request", side_effect=requests.ConnectionError(f"failed {endpoint}")), patch(
+        "socket.getaddrinfo", return_value=PUBLIC
+    ):
+        with pytest.raises(RuntimeError) as exc:
+            dispatch.publish("webhook", ARTICLE, {"url": endpoint})
+    assert "SECRETPATH" not in str(exc.value) and "token=abc" not in str(exc.value)
+
+
+def test_webhook_handles_non_dict_json_bodies(http):
+    _, routes = http
+    routes[("POST", "/hook")] = Resp(200, [1, 2])
+    assert dispatch.publish("webhook", ARTICLE, {"url": "https://hooks.example.com/hook"})["url"] == ""
+    routes[("POST", "/hook")] = Resp(500, ["nope"])
+    with pytest.raises(RuntimeError, match="status 500"):
+        dispatch.publish("webhook", ARTICLE, {"url": "https://hooks.example.com/hook"})
+
+
+def test_hubspot_legacy_fallback_only_on_404(http):
+    calls, routes = http
+    routes[("GET", "/cms/v3/blogs")] = Resp(200, {"results": [{"id": "55"}]})
+    routes[("POST", "/cms/v3/blogs/posts")] = Resp(500)
+    routes[("POST", "/content/api/v2/blog-posts")] = Resp(201, {"id": "legacy"})
+    with pytest.raises(RuntimeError, match="500"):
+        dispatch.publish("hubspot", ARTICLE, {"api_key": "t", "meta": {}})
+    assert not any(u.endswith("/blog-posts") for _, u, _ in calls)
+    routes[("POST", "/cms/v3/blogs/posts")] = Resp(404)
+    assert dispatch.publish("hubspot", ARTICLE, {"api_key": "t", "meta": {}})["post_id"] == "legacy"
+
+
+def test_download_bytes_is_capped_and_image_only(http):
+    from passiveranker_core.publishers._common import download_bytes
+    from passiveranker_core.publishers.wordpress._common import MAX_IMAGE_BYTES
+
+    class Img(Resp):
+        def __init__(self, ctype, length, body=b"x" * 10):
+            super().__init__(200)
+            self.headers = {"content-type": ctype, "content-length": str(length)}
+            self.body = body
+
+        def iter_content(self, chunk_size):
+            yield self.body
+
+        def close(self):
+            pass
+
+    _, routes = http
+    routes[("GET", "/a.png")] = Img("image/png", 10)
+    assert download_bytes("https://img.example.com/a.png") == (b"x" * 10, "image/png")
+    routes[("GET", "/a.png")] = Img("text/html", 10)
+    assert download_bytes("https://img.example.com/a.png") is None
+    routes[("GET", "/a.png")] = Img("image/png", MAX_IMAGE_BYTES + 1)
+    assert download_bytes("https://img.example.com/a.png") is None
+    routes[("GET", "/a.png")] = Img("image/png", 10, b"x" * (MAX_IMAGE_BYTES + 1))
+    assert download_bytes("https://img.example.com/a.png") is None
+
+
+def test_error_strips_and_redacts_short_secrets_echoed_by_remote(http, monkeypatch):
+    _, routes = http
+    assert server._error(ValueError("bad abcd here"), "  abcd  ")["error"] == "bad *** here"
+    routes[("POST", "/hook")] = Resp(401, {"error": "invalid secret tok-9"})
+    out = server.publish_article("webhook", "T", "<p>x</p>", site_url="https://hooks.example.com/hook", secret=" tok-9 ")
+    assert out["ok"] is False and "tok-9" not in str(out)

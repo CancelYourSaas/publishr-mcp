@@ -101,8 +101,9 @@ def publish_article(
             "paid_wall": True,
         }
 
-    if resp.status_code not in (200, 201):
-        # Try legacy content API
+    if resp.status_code == 404:
+        # The v3 endpoint does not exist on this account: try the legacy content API.
+        # Any other failure is returned as is, since retrying elsewhere could create a duplicate post.
         legacy_payload = {
             "name": fields["title"],
             "html_title": fields["title"],
@@ -129,6 +130,12 @@ def publish_article(
             "raw": resp.text[:800],
             "legacy_status": legacy.status_code,
             "legacy_raw": legacy.text[:400],
+        }
+
+    if resp.status_code not in (200, 201):
+        return False, None, {
+            "error": f"HubSpot create post failed: {resp.status_code}",
+            "raw": resp.text[:800],
         }
 
     data = resp.json()

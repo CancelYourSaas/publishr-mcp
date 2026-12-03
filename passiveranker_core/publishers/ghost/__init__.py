@@ -133,8 +133,11 @@ def publish_article(
         post["slug"] = fields["slug"]
     if feature_image:
         post["feature_image"] = feature_image
-    if fields["target_keyword"]:
-        post["tags"] = [{"name": fields["target_keyword"]}]
+    tag_names = [str(t) for t in fields["tags"]] if isinstance(fields["tags"], list) else []
+    if fields["target_keyword"] and fields["target_keyword"] not in tag_names:
+        tag_names.append(fields["target_keyword"])
+    if tag_names:
+        post["tags"] = [{"name": name} for name in tag_names]
 
     # Drop Nones
     post = {k: v for k, v in post.items() if v is not None}

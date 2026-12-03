@@ -83,7 +83,8 @@ def _integration(platform: str, site_url: Optional[str], secret: Optional[str], 
 def _error(exc: Exception, secret: str = "") -> Dict[str, Any]:
     """Error result that never echoes the secret back."""
     message = str(exc)
-    if len(secret) >= 8:
+    secret = (secret or "").strip()
+    if len(secret) >= 4:
         message = message.replace(secret, "***")
     return {"ok": False, "error": message}
 
@@ -417,6 +418,8 @@ def publish_article(
     result = {"ok": True, "platform": platform, "status": status, "url": published["url"], "id": published["post_id"]}
     if key in NO_DRAFT:
         result["note"] = NO_DRAFT[key]
+    if published.get("warnings"):
+        result["warnings"] = published["warnings"]
     return result
 
 

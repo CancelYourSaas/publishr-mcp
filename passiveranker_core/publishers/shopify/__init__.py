@@ -26,13 +26,13 @@ logger = logging.getLogger(__name__)
 
 
 def _shop_domain(url: str) -> str:
-    host = urlparse(site_origin(url)).netloc.lower()
+    host = (urlparse(site_origin(url)).hostname or "").lower()
     if host.endswith(".myshopify.com"):
         return host
     # Allow bare shop name
     if host and "." not in host:
         return f"{host}.myshopify.com"
-    return host
+    return ""
 
 
 def _headers(token: str) -> Dict[str, str]:
@@ -43,29 +43,39 @@ def _headers(token: str) -> Dict[str, str]:
     }
 
 
-def _get_or_create_blog(base: str, token: str, preferred_id: Optional[str] = None) -> Optional[int]:
+def _get_or_create_blog(base: str, token: str, preferred_id: Optional[str] = None) -> Dict:
+    """The blog to publish to ({'id', 'handle'}). Raises ValueError with a readable reason."""
     if preferred_id:
         try:
-            return int(str(preferred_id).split("/")[-1])
+            blog_id = int(str(preferred_id).split("/")[-1])
         except ValueError:
-            pass
+            raise ValueError("Shopify blog id must be a number or a gid ending in one")
+        resp = safe_request('GET', f"{base}/blogs/{blog_id}.json", headers=_headers(token), timeout=30)
+        _check_auth(resp)
+        if resp.status_code != 200:
+            raise ValueError(f"Could not read Shopify blog {blog_id}: HTTP {resp.status_code}")
+        return (resp.json() or {}).get("blog") or {"id": blog_id}
 
     resp = safe_request('GET', f"{base}/blogs.json", headers=_headers(token), timeout=30)
+    _check_auth(resp)
     if resp.status_code != 200:
-        logger.error("Shopify list blogs failed: %s %s", resp.status_code, resp.text[:300])
-        return None
+        raise ValueError(f"Could not list Shopify blogs: HTTP {resp.status_code}")
     blogs = (resp.json() or {}).get("blogs") or []
     if blogs:
-        return int(blogs[0]["id"])
+        return blogs[0]
 
     # Create a default blog
     create = safe_request(
         'POST', f"{base}/blogs.json", headers=_headers(token), json={"blog": {"title": "News"}}, timeout=30
     )
     if create.status_code in (200, 201):
-        return int(create.json()["blog"]["id"])
-    logger.error("Shopify create blog failed: %s %s", create.status_code, create.text[:300])
-    return None
+        return create.json()["blog"]
+    raise ValueError(f"Could not create a Shopify blog: HTTP {create.status_code}")
+
+
+def _check_auth(resp) -> None:
+    if resp.status_code in (401, 403):
+        raise ValueError(f"Shopify rejected the access token (HTTP {resp.status_code}): check the token and its blog scopes")
 
 
 def publish_article(
@@ -76,14 +86,16 @@ def publish_article(
     token = bearer_token(integration)
     shop = _shop_domain(integration.get("url") or "")
     if not token or not shop:
-        return False, None, {"error": "Shopify requires shop URL and access_token/api_key"}
+        return False, None, {"error": "Shopify requires a .myshopify.com shop domain and access_token/api_key"}
 
     fields = article_fields(article)
     meta = integration_meta(integration)
     base = f"https://{shop}/admin/api/2024-10"
-    blog_id = _get_or_create_blog(base, token, meta.get("blog_id"))
-    if not blog_id:
-        return False, None, {"error": "Could not resolve Shopify blog id"}
+    try:
+        blog = _get_or_create_blog(base, token, meta.get("blog_id"))
+    except ValueError as exc:
+        return False, None, {"error": str(exc)}
+    blog_id = int(blog["id"])
 
     published = status in ("publish", "published", "public")
     article_payload = {
@@ -113,8 +125,8 @@ def publish_article(
 
     data = resp.json().get("article") or {}
     handle = data.get("handle") or ""
-    # Public blog URL shape
-    post_url = data.get("url") or f"https://{shop}/blogs/news/{handle}"
+    # The Admin API returns no URL: build it from the blog handle (a custom storefront domain may differ)
+    post_url = f"https://{shop}/blogs/{blog.get('handle') or blog_id}/{handle}"
     return True, post_url, {"id": data.get("id"), "blog_id": blog_id, "handle": handle}
 
 
@@ -123,7 +135,7 @@ def test_connection(integration: Dict) -> Tuple[bool, str]:
     token = bearer_token(integration)
     shop = _shop_domain(integration.get("url") or "")
     if not token or not shop:
-        return False, "Shopify requires shop URL and access_token/api_key"
+        return False, "Shopify requires a .myshopify.com shop domain and access_token/api_key"
     try:
         resp = safe_request('GET', f"https://{shop}/admin/api/2024-10/shop.json", headers=_headers(token), timeout=30)
     except (ValueError, requests.RequestException) as exc:

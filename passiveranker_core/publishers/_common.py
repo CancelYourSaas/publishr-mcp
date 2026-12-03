@@ -5,8 +5,7 @@ import re
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
-from passiveranker_core.publishers.wordpress._common import verify_ssl
-from passiveranker_core.safe_url import safe_request
+from passiveranker_core.publishers.wordpress._common import download_image
 
 logger = logging.getLogger(__name__)
 
@@ -47,12 +46,7 @@ def download_bytes(url: str, timeout: int = 60) -> Optional[Tuple[bytes, str]]:
     if not url:
         return None
     try:
-        resp = safe_request('GET', url, timeout=timeout, verify=verify_ssl())
-        if resp.status_code != 200:
-            logger.warning("Image download failed %s: %s", resp.status_code, url[:120])
-            return None
-        ctype = resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
-        return resp.content, ctype
+        return download_image(url, timeout=timeout)
     except Exception as exc:
         logger.warning("Image download error: %s", exc)
         return None
