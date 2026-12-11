@@ -14,7 +14,6 @@ dependencies = [
     "beautifulsoup4",
     "openai",
     "pyjwt>=2.15.1",
-    "cryptography>=50.0.2",
 ]
 
 [project.optional-dependencies]
@@ -22,6 +21,7 @@ detect = ["torch", "transformers", "sentencepiece"]
 dev = ["pytest"]
 
 [project.scripts]
+publishr-mcp = "passiveranker_mcp.server:main"
 passiveranker-mcp = "passiveranker_mcp.server:main"
 
 [tool.setuptools]

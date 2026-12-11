@@ -3,7 +3,7 @@
 1. Checklist: tells from Wikipedia "Signs of AI writing" / blader/humanizer (MIT).
 2. Detectors (optional `detect` extra): desklib/ai-text-detector-v1.01 (DeBERTa-v3-large,
    top of the RAID benchmark) and fakespot-ai/roberta-base-ai-text-detection-v1, run on CPU.
-   Install with: pip install 'passiveranker-mcp[detect]' (~1.7 GB model download).
+   Enable with PUBLISHR_DETECT=1 in the server environment (~1.7 GB model download).
 """
 import html
 import re
@@ -65,7 +65,7 @@ def _require_detect():
         import transformers
     except ImportError as exc:
         raise RuntimeError(
-            "AI detector models need the 'detect' extra: pip install 'passiveranker-mcp[detect]'"
+            "AI detector models need the 'detect' extra: set PUBLISHR_DETECT=1 in the server environment and restart"
         ) from exc
     return torch, transformers
 

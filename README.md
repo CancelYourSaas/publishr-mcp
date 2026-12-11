@@ -1,7 +1,6 @@
-# passiveranker-mcp
+# Publishr
 
-SEO article writing, scoring and blog publishing, extracted from PassiveRanker as a reusable
-Python package (`passiveranker_core`) and an MCP server (`passiveranker_mcp`).
+Publishr: write, score and publish SEO articles from Claude. It is a free MCP server.
 
 - Write: a battle-tested article prompt, or a one-call writer for any OpenAI-compatible LLM (OpenAI, DeepSeek).
 - Score: an on-page SEO scorer (0-100 with plain-language fixes) and a free local AI-writing check.
@@ -10,40 +9,61 @@ Python package (`passiveranker_core`) and an MCP server (`passiveranker_mcp`).
 
 ## Install
 
-```
-uv tool install .          # or: pip install .
-pip install '.[detect]'    # optional: local AI detector models (torch, transformers; large download)
-```
-
-## Claude Code setup
+You need [uv](https://docs.astral.sh/uv/) (it runs the Python server) and Node 18 or newer.
 
 ```
-claude mcp add passiveranker -- passiveranker-mcp
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+# Windows
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
+
+Then add the server to Claude Code:
+
+```
+claude mcp add publishr -- npx -y @cancelyoursaas/publishr-mcp
+```
+
+The first start installs the Python dependencies (a few seconds to a minute); later starts are instant.
+No PyPI package is involved: the npm package bundles the Python source and runs it with `uvx`.
 
 With environment variables (all optional):
 
 ```
-claude mcp add passiveranker \
-  -e PASSIVERANKER_LLM_API_KEY=sk-... \
-  -e PASSIVERANKER_LLM_BASE_URL=https://api.deepseek.com \
-  -e PASSIVERANKER_LLM_MODEL=deepseek-chat \
+claude mcp add publishr \
+  -e PUBLISHR_LLM_API_KEY=sk-... \
+  -e PUBLISHR_LLM_BASE_URL=https://api.deepseek.com \
+  -e PUBLISHR_LLM_MODEL=deepseek-chat \
   -e WP_SITE_URL=https://yoursite.com \
   -e WP_USERNAME=editor \
   -e WP_APP_PASSWORD='xxxx xxxx xxxx xxxx' \
-  -- passiveranker-mcp
+  -- npx -y @cancelyoursaas/publishr-mcp
 ```
 
 No LLM key is needed for the default flow: `article_brief` hands the writing brief to your host model.
+`write_article` needs `PUBLISHR_LLM_API_KEY` (an OpenAI key, or a key for any OpenAI-compatible provider
+together with `PUBLISHR_LLM_BASE_URL`). `PUBLISHR_LLM_MODEL` is optional.
+Publishing needs the credentials of the platform you use (see below). Scoring and the AI-writing check need nothing.
+
+Optional: set `PUBLISHR_DETECT=1` to let `ai_check(use_models=True)` run local detector models
+(torch and transformers, a large download on first start).
+
+## Python install
+
+```
+uv tool install .          # or: pip install .
+```
+
+This gives the `publishr-mcp` command.
 
 ## Tools
 
 | Tool | What it does |
 |------|--------------|
 | `article_brief` | Full writing prompt plus next steps, so the host model writes the article, then scores and checks it. No key. |
-| `write_article` | Writes and scores an article with your own LLM key (`PASSIVERANKER_LLM_*`). |
+| `write_article` | Writes and scores an article with your own LLM key (`PUBLISHR_LLM_*`). |
 | `score_article` | On-page SEO score, factor scores and issues for an HTML article. |
-| `ai_check` | AI-writing checklist; `use_models=True` adds local detector scores (needs the `detect` extra). |
+| `ai_check` | AI-writing checklist; `use_models=True` adds local detector scores (needs `PUBLISHR_DETECT=1`). |
 | `publish_article` | Publishes to `wordpress`, `ghost`, `notion`, `shopify`, `hubspot` or `webhook`. Draft unless `status="publish"`. |
 | `test_connection` | Checks the credentials for a platform without publishing. |
 | `wordpress_test_connection` | Alias of `test_connection` for WordPress. |
@@ -68,16 +88,6 @@ Credentials are all-or-nothing: either all the tool arguments or all the variabl
 
 The default model is `deepseek-chat` when the base URL is DeepSeek, otherwise `gpt-4o`.
 Set `WORDPRESS_VERIFY_SSL=0` only for local test sites with self-signed certificates.
-
-## All-Access
-
-This tool is part of All-Access. Every tool needs a key (`CYS1...`): `article_brief`, `write_article`, `score_article`,
-`ai_check`, `test_connection`, `publish_article` and the `wordpress_*` aliases.
-
-Add a key with `passiveranker-mcp login <key>` (for a uv checkout: `uv run passiveranker-mcp login <key>`), which stores it in
-`~/.config/cancelyoursaas/licence` (mode 0600). Or set the `CANCELYOURSAAS_KEY` env var, which wins over the file.
-Keys are verified offline. `passiveranker-mcp licence` shows the current status. Without a key, a gated tool refuses with a message
-saying how to get one: https://cancelyoursaas.com/#pricing
 
 ## Develop
 

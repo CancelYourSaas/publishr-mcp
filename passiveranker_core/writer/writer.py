@@ -40,6 +40,10 @@ Vary sentence length. Be concrete. Prefer specific examples over vague claims.
 Always return valid JSON with the requested structure."""
 
 
+def _llm_env(name: str) -> Optional[str]:
+    return os.getenv(f"PUBLISHR_LLM_{name}") or os.getenv(f"PASSIVERANKER_LLM_{name}")
+
+
 def _normalize_title(title: str) -> str:
     """Normalize a generated title: drop date suffixes, unicode dashes and trailing separators."""
     normalized = str(title or "").replace("\u00a0", " ").strip()
@@ -221,22 +225,23 @@ def write_article(
     Write one article with an OpenAI-compatible LLM and score it.
 
     keyword may be comma-separated: the first is primary, the rest are secondary.
-    api_key / base_url / model fall back to PASSIVERANKER_LLM_API_KEY,
-    PASSIVERANKER_LLM_BASE_URL and PASSIVERANKER_LLM_MODEL (default model:
+    api_key / base_url / model fall back to PUBLISHR_LLM_API_KEY,
+    PUBLISHR_LLM_BASE_URL and PUBLISHR_LLM_MODEL (the older PASSIVERANKER_LLM_* names
+    still work; default model:
     deepseek-chat for a DeepSeek base_url, else gpt-4o). A writing_style
     "bad_words" list is scrubbed from the output.
 
     Returns title, slug, meta_description, content (HTML), seo_score, seo (full
     score breakdown), faq, sources, related_keywords and warnings.
     """
-    api_key = api_key or os.getenv("PASSIVERANKER_LLM_API_KEY")
-    base_url = base_url or os.getenv("PASSIVERANKER_LLM_BASE_URL") or None
+    api_key = api_key or _llm_env("API_KEY")
+    base_url = base_url or _llm_env("BASE_URL") or None
     if not api_key:
         raise ValueError(
-            "No LLM API key configured. Set the PASSIVERANKER_LLM_API_KEY environment variable (and PASSIVERANKER_LLM_BASE_URL "
+            "No LLM API key configured. Set the PUBLISHR_LLM_API_KEY environment variable (and PUBLISHR_LLM_BASE_URL "
             "for non-OpenAI providers such as https://api.deepseek.com)."
         )
-    model = model or os.getenv("PASSIVERANKER_LLM_MODEL") or (
+    model = model or _llm_env("MODEL") or (
         "deepseek-chat" if base_url and "deepseek" in base_url.lower() else "gpt-4o"
     )
     client = openai.OpenAI(api_key=api_key, base_url=base_url)

@@ -60,14 +60,16 @@ def test_fit_title_length_trims_overlong():
 
 
 def test_write_article_requires_key(monkeypatch):
+    monkeypatch.delenv("PUBLISHR_LLM_API_KEY", raising=False)
     monkeypatch.delenv("PASSIVERANKER_LLM_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="PASSIVERANKER_LLM_API_KEY"):
+    with pytest.raises(ValueError, match="PUBLISHR_LLM_API_KEY"):
         writer.write_article("anything")
 
 
 def test_write_article_flow(monkeypatch):
-    monkeypatch.setenv("PASSIVERANKER_LLM_API_KEY", "k")
-    monkeypatch.setenv("PASSIVERANKER_LLM_BASE_URL", "https://api.deepseek.com")
+    monkeypatch.setenv("PUBLISHR_LLM_API_KEY", "k")
+    monkeypatch.setenv("PUBLISHR_LLM_BASE_URL", "https://api.deepseek.com")
+    monkeypatch.delenv("PUBLISHR_LLM_MODEL", raising=False)
     monkeypatch.delenv("PASSIVERANKER_LLM_MODEL", raising=False)
     fake = FakeClient(_reply())
     with patch.object(writer.openai, "OpenAI", return_value=fake) as ctor:
@@ -85,9 +87,19 @@ def test_write_article_flow(monkeypatch):
     assert out["warnings"] == []
 
 
-def test_write_article_default_model_openai(monkeypatch):
+def test_write_article_accepts_legacy_env_names(monkeypatch):
+    monkeypatch.delenv("PUBLISHR_LLM_API_KEY", raising=False)
+    monkeypatch.setenv("PASSIVERANKER_LLM_API_KEY", "legacy-k")
+    monkeypatch.delenv("PUBLISHR_LLM_BASE_URL", raising=False)
     monkeypatch.delenv("PASSIVERANKER_LLM_BASE_URL", raising=False)
-    monkeypatch.delenv("PASSIVERANKER_LLM_MODEL", raising=False)
+    with patch.object(writer.openai, "OpenAI", return_value=FakeClient(_reply())) as ctor:
+        writer.write_article("passive income blogging", length_min=800, length_max=2500)
+    ctor.assert_called_once_with(api_key="legacy-k", base_url=None)
+
+
+def test_write_article_default_model_openai(monkeypatch):
+    for var in ("PUBLISHR_LLM_BASE_URL", "PUBLISHR_LLM_MODEL", "PASSIVERANKER_LLM_BASE_URL", "PASSIVERANKER_LLM_MODEL"):
+        monkeypatch.delenv(var, raising=False)
     fake = FakeClient(_reply())
     with patch.object(writer.openai, "OpenAI", return_value=fake):
         writer.write_article("passive income blogging", api_key="k", length_min=800, length_max=2500)

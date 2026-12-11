@@ -21,15 +21,20 @@ def test_lists_tools():
     assert all(t.description for t in tools)
 
 
+def test_server_name_is_publishr():
+    assert server.mcp.name == "publishr"
+
+
 def test_brief_contains_prompt_and_steps():
     out = server.article_brief("seo tools", secondary_keywords=["rank tracker"], length_min=900, length_max=1100)
     assert 'Primary Keyword: "seo tools"' in out and "score_article" in out and "ai_check" in out
 
 
 def test_write_article_without_key_is_clear_error(monkeypatch):
+    monkeypatch.delenv("PUBLISHR_LLM_API_KEY", raising=False)
     monkeypatch.delenv("PASSIVERANKER_LLM_API_KEY", raising=False)
     out = server.write_article("seo tools")
-    assert out["ok"] is False and "PASSIVERANKER_LLM_API_KEY" in out["error"]
+    assert out["ok"] is False and "PUBLISHR_LLM_API_KEY" in out["error"]
 
 
 def test_score_article_and_ai_check():

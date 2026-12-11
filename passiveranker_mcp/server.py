@@ -1,9 +1,8 @@
-"""PassiveRanker MCP server (stdio): write, score and publish SEO articles."""
+"""Publishr MCP server (stdio): write, score and publish SEO articles."""
 
-import functools
 import os
 import re
-import sys
+from importlib.metadata import version
 from typing import Any, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP
@@ -20,18 +19,9 @@ from passiveranker_core.scoring.seo_scorer import analyze_seo, as_dict, keyword_
 from passiveranker_core.writer import writer
 from passiveranker_core.writer.prompt import build_article_prompt
 
-from passiveranker_mcp import licence
+mcp = FastMCP("publishr")
+mcp._mcp_server.version = version("passiveranker-mcp")  # FastMCP has no version argument
 
-mcp = FastMCP("passiveranker")
-
-
-def paid(fn):
-    """Every tool is part of All-Access: refuse (a clear tool error) unless a valid key is present."""
-    @functools.wraps(fn)
-    def wrapped(*a, **kw):
-        licence.require(fn.__name__)
-        return fn(*a, **kw)
-    return wrapped
 
 WP_STATUSES = ("draft", "publish", "pending", "private")
 STATUSES = ("draft", "publish")
@@ -103,7 +93,6 @@ def _error(exc: Exception, secret: str = "") -> Dict[str, Any]:
 
 
 @mcp.tool()
-@paid
 def article_brief(
     keyword: str,
     secondary_keywords: Optional[List[str]] = None,
@@ -154,7 +143,6 @@ def article_brief(
 
 
 @mcp.tool()
-@paid
 def write_article(
     keyword: str,
     secondary_keywords: Optional[List[str]] = None,
@@ -167,8 +155,8 @@ def write_article(
 ) -> Dict[str, Any]:
     """Write and score a complete SEO article using your own LLM key (bring your own key).
 
-    Needs PASSIVERANKER_LLM_API_KEY in the server environment, plus PASSIVERANKER_LLM_BASE_URL for
-    non-OpenAI providers (e.g. https://api.deepseek.com) and optionally PASSIVERANKER_LLM_MODEL.
+    Needs PUBLISHR_LLM_API_KEY in the server environment, plus PUBLISHR_LLM_BASE_URL for
+    non-OpenAI providers (e.g. https://api.deepseek.com) and optionally PUBLISHR_LLM_MODEL.
     Without a key this returns an error: use article_brief instead and write the article yourself.
 
     Returns title, slug, meta_description, content (HTML), seo_score, seo (score breakdown with
@@ -186,12 +174,11 @@ def write_article(
             internal_links=internal_links,
         )
     except Exception as exc:
-        return _error(exc, os.getenv("PASSIVERANKER_LLM_API_KEY", ""))
+        return _error(exc, os.getenv("PUBLISHR_LLM_API_KEY", ""))
     return {"ok": True, **result}
 
 
 @mcp.tool()
-@paid
 def score_article(
     html: str,
     primary_keyword: str,
@@ -243,7 +230,6 @@ def score_article(
 
 
 @mcp.tool()
-@paid
 def ai_check(html: str, use_models: bool = False) -> Dict[str, Any]:
     """Check an article for AI-writing tells, free and local.
 
@@ -253,7 +239,7 @@ def ai_check(html: str, use_models: bool = False) -> Dict[str, Any]:
 
     With use_models=True it also runs two local detector models (desklib and fakespot) and returns
     the probability the text is AI-written (0.5 or higher means likely AI). That needs the optional
-    extra: pip install 'passiveranker-mcp[detect]' (large download on first use); without it the
+    extra: setting PUBLISHR_DETECT=1 in the server environment (large download on first start); without it the
     result carries models_error instead.
     """
     text = ai_check_mod.to_text(html)
@@ -282,7 +268,6 @@ def _wp_test(site_url: Optional[str], username: Optional[str], app_password: Opt
 
 
 @mcp.tool()
-@paid
 def wordpress_test_connection(
     site_url: Optional[str] = None,
     username: Optional[str] = None,
@@ -341,7 +326,6 @@ def _wp_publish(
 
 
 @mcp.tool()
-@paid
 def wordpress_publish(
     title: str,
     html: str,
@@ -373,7 +357,6 @@ def wordpress_publish(
 
 
 @mcp.tool()
-@paid
 def publish_article(
     platform: str,
     title: str,
@@ -444,7 +427,6 @@ def publish_article(
 
 
 @mcp.tool()
-@paid
 def test_connection(
     platform: str,
     site_url: Optional[str] = None,
@@ -472,19 +454,6 @@ def test_connection(
 
 
 def main() -> None:
-    a = sys.argv[1:]
-    if a[:1] == ["login"]:
-        if len(a) != 2:
-            sys.exit("usage: passiveranker-mcp login <key>")
-        try:
-            licence.login(a[1])
-        except ValueError as e:
-            sys.exit(f"Licence key rejected: {e}")
-        print(licence.status())
-        return
-    if a[:1] == ["licence"]:
-        print(licence.status())
-        return
     mcp.run()
 
 

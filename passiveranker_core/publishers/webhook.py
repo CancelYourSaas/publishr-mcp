@@ -46,7 +46,7 @@ def _extract_webhook_url(integration: Dict) -> Optional[str]:
 def _build_headers(integration: Dict) -> Dict[str, str]:
     headers = {
         'Content-Type': 'application/json',
-        'User-Agent': 'passiveranker-mcp',
+        'User-Agent': 'publishr-mcp',
     }
 
     api_key = integration.get('api_key')
@@ -193,7 +193,7 @@ def _build_custom_cms_payload(article: Dict, status: str) -> Dict:
             'meta_title': str(article.get('meta_title') or title).strip(),
             'meta_description': str(article.get('meta_description') or excerpt).strip(),
         },
-        'source': str(article.get('source') or 'passiveranker').strip() or 'passiveranker',
+        'source': str(article.get('source') or 'publishr').strip() or 'publishr',
     }
 
     if normalized_status == 'scheduled' and publish_at:
