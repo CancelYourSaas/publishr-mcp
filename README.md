@@ -1,5 +1,7 @@
 # Publishr
 
+[![publishr-mcp MCP server](https://glama.ai/mcp/servers/CancelYourSaas/publishr-mcp/badges/score.svg)](https://glama.ai/mcp/servers/CancelYourSaas/publishr-mcp)
+
 Publishr: write, score and publish SEO articles from Claude. It is a free MCP server.
 
 - Write: a battle-tested article prompt, or a one-call writer for any OpenAI-compatible LLM (OpenAI, DeepSeek).
@@ -95,6 +97,10 @@ Set `WORDPRESS_VERIFY_SSL=0` only for local test sites with self-signed certific
 uv venv && uv pip install -e '.[dev]'
 uv run pytest -q
 ```
+
+## Try it on Glama
+
+[publishr-mcp on Glama](https://glama.ai/mcp/servers/CancelYourSaas/publishr-mcp) lists every tool this server exposes with its quality score, and you can test it online in the [MCP Inspector](https://glama.ai/mcp/inspector) before installing.
 
 ## License
 
