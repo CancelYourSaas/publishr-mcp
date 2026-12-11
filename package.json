@@ -23,6 +23,13 @@
     "access": "public"
   },
   "homepage": "https://cancelyoursaas.com/mcp/content-writer",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CancelYourSaas/publishr-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/CancelYourSaas/publishr-mcp/issues"
+  },
   "keywords": [
     "mcp",
     "model-context-protocol",
