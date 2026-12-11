@@ -95,3 +95,7 @@ Set `WORDPRESS_VERIFY_SSL=0` only for local test sites with self-signed certific
 uv venv && uv pip install -e '.[dev]'
 uv run pytest -q
 ```
+
+## License
+
+[MIT](LICENSE). Free to use, change and share.

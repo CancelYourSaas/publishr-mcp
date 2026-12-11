@@ -1,6 +1,6 @@
 {
   "name": "@cancelyoursaas/publishr-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Publishr: an MCP server that writes, scores and publishes SEO articles (WordPress, Ghost, Notion, Shopify, HubSpot, webhook) from Claude. Runs the bundled Python source through uv.",
   "license": "MIT",
   "bin": {
