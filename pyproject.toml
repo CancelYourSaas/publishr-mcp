@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "passiveranker-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "SEO article writing, scoring and blog publishing (WordPress, Ghost, Notion, Shopify, HubSpot, webhook) as a Python core package and an MCP server."
 readme = "README.md"
 requires-python = ">=3.12"

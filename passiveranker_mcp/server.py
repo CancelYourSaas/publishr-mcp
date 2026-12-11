@@ -174,7 +174,7 @@ def write_article(
             internal_links=internal_links,
         )
     except Exception as exc:
-        return _error(exc, os.getenv("PUBLISHR_LLM_API_KEY", ""))
+        return _error(exc, writer._llm_env("API_KEY") or "")  # the key actually used, new or legacy name
     return {"ok": True, **result}
 
 

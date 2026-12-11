@@ -37,6 +37,18 @@ def test_write_article_without_key_is_clear_error(monkeypatch):
     assert out["ok"] is False and "PUBLISHR_LLM_API_KEY" in out["error"]
 
 
+def test_write_article_error_redacts_legacy_key(monkeypatch):
+    monkeypatch.delenv("PUBLISHR_LLM_API_KEY", raising=False)
+    monkeypatch.setenv("PASSIVERANKER_LLM_API_KEY", "sk-legacy-secret-123")
+
+    def boom(*a, **k):
+        raise RuntimeError("401 for key sk-legacy-secret-123")
+
+    monkeypatch.setattr(server.writer, "write_article", boom)
+    out = server.write_article("seo tools")
+    assert out["ok"] is False and "sk-legacy-secret-123" not in out["error"] and "***" in out["error"]
+
+
 def test_score_article_and_ai_check():
     html = "<h1>Seo Tools Guide</h1><p>Seo tools help. Seo tools matter.</p><h2>How?</h2><p>Use them.</p>"
     s = server.score_article(html, "seo tools", ["rank tracker"], meta_description="")
