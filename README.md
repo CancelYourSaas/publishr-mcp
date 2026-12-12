@@ -98,6 +98,14 @@ uv venv && uv pip install -e '.[dev]'
 uv run pytest -q
 ```
 
+## Install as a Claude plugin
+
+The `plugin/` folder is a Claude plugin bundle (`plugin/.claude-plugin/plugin.json` and `plugin/.mcp.json`). Installing it registers this server as `publishr`, started with `npx -y @cancelyoursaas/publishr-mcp@0.1.3`. The version is pinned to the release the plugin was published with. It needs uv and Node 18+ (see Install).
+
+The plugin folder is not part of the npm package and adds no hooks, commands or settings of its own.
+
+What it runs and contacts. The plugin runs the npm package above; on first start uv installs the Python dependencies from PyPI. Scoring and the AI-writing check run locally; with `PUBLISHR_DETECT=1` the optional model check downloads about 1.7 GB of models from Hugging Face. The server contacts only what you configure, and only when a tool is called: `publish_article` and `wordpress_publish` send the article (title, HTML, images, categories and tags) to your WordPress, Ghost, Notion, Shopify, HubSpot or webhook endpoint with the credentials you set in environment variables or pass as tool arguments, and save a draft unless you ask for `publish`; images referenced in the article are fetched from their URLs; `write_article` sends its prompt to the OpenAI-compatible endpoint in `PUBLISHR_LLM_BASE_URL` (default api.openai.com) and needs `PUBLISHR_LLM_API_KEY`. The server keeps no data of its own on disk and has no telemetry.
+
 ## Try it on Glama
 
 [publishr-mcp on Glama](https://glama.ai/mcp/servers/CancelYourSaas/publishr-mcp) lists every tool this server exposes with its quality score, and you can test it online in the [MCP Inspector](https://glama.ai/mcp/inspector) before installing.

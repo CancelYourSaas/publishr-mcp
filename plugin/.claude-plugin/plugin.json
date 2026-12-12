@@ -1,0 +1,23 @@
+{
+  "name": "publishr-mcp",
+  "version": "0.1.3",
+  "description": "Write, score and publish SEO articles: on-page SEO scoring and an AI-copy check, then saves drafts to WordPress, Ghost, Notion, Shopify, HubSpot or a webhook. No LLM API key needed.",
+  "author": {
+    "name": "CancelYourSaaS",
+    "url": "https://cancelyoursaas.com"
+  },
+  "homepage": "https://cancelyoursaas.com/mcp/content-writer",
+  "repository": "https://github.com/CancelYourSaas/publishr-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "seo",
+    "content",
+    "blog",
+    "wordpress",
+    "ghost",
+    "notion",
+    "shopify",
+    "hubspot"
+  ]
+}
