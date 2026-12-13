@@ -612,6 +612,11 @@ def research_has_urls(research: Optional[Dict]) -> bool:
     return bool(research and any(r.get("url") for r in research.get("results") or []))
 
 
+def _untrusted(text, limit: int) -> str:
+    """Text scraped from other sites: no angle brackets (it can't close the <research> fence), one line, capped."""
+    return " ".join(str(text or "").replace("<", " ").replace(">", " ").split())[:limit]
+
+
 def research_prompt_section(research: Optional[Dict]) -> str:
     """RESEARCH block from writer.research output. Empty research says so, so the model stays conservative."""
     if not research or not (research.get("results") or research.get("questions")):
@@ -626,18 +631,19 @@ def research_prompt_section(research: Optional[Dict]) -> str:
     if results:
         lines.append("Top-ranking pages:")
         for i, r in enumerate(results, 1):
-            snippet = (r.get("snippet") or "").strip()
-            lines.append(f"{i}. {r['title']} ({r.get('url', '')})" + (f"\n   Snippet: {snippet[:240]}" if snippet else ""))
+            snippet = _untrusted(r.get("snippet"), 240)
+            lines.append(f"{i}. {_untrusted(r['title'], 160)} ({_untrusted(r.get('url'), 300)})"
+                         + (f"\n   Snippet: {snippet}" if snippet else ""))
             headings = [h for h in r.get("headings") or [] if h][:12]
             if headings:
-                lines.append("   Its sections: " + " | ".join(h[:80] for h in headings))
+                lines.append("   Its sections: " + " | ".join(_untrusted(h, 80) for h in headings))
     questions = [q for q in research.get("questions") or [] if q][:8]
     if questions:
         lines.append("People also ask:")
-        lines.extend(f"- {q}" for q in questions)
+        lines.extend(f"- {_untrusted(q, 160)}" for q in questions)
     related = [r for r in research.get("related") or [] if r][:10]
     if related:
-        lines.append("Related searches: " + ", ".join(related))
+        lines.append("Related searches: " + ", ".join(_untrusted(r, 80) for r in related))
     lines.append("</research>")
     lines.append(
         "Use this research to:\n"
