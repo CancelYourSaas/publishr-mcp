@@ -1,6 +1,8 @@
 # Publishr
 
 [![publishr-mcp MCP server](https://glama.ai/mcp/servers/CancelYourSaas/publishr-mcp/badges/score.svg)](https://glama.ai/mcp/servers/CancelYourSaas/publishr-mcp)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-cancelyoursaas-publishr-mcp-544ff56f/badge.svg)](https://www.tensorblock.co/mcp/servers/github-cancelyoursaas-publishr-mcp-544ff56f)
+
 
 Publishr: write, score and publish SEO articles from Claude. It is a free MCP server.
 
