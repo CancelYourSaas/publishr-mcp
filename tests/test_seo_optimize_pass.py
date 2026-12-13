@@ -27,6 +27,12 @@ class FakeClient:
         return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=self.finish_reason)])
 
 
+@pytest.fixture(autouse=True)
+def _no_network_link_check(monkeypatch):
+    """write_article checks outbound links over the network; tests stay offline and deterministic."""
+    monkeypatch.setattr(writer, "verify_links", lambda content, sources, **kw: (content, sources, []))
+
+
 def _body(keyword, words=1300):
     para = "Good content compounds when you publish consistently and measure what readers finish. " * 3
     parts = [f"<h1>{keyword.title()}: A Practical Guide</h1>", f"<p>If you want {keyword} that works, start small.</p>"]
@@ -172,7 +178,7 @@ def test_prompt_defaults_and_optional_inputs():
     prompt = build_article_prompt("seo tools", language="sv", length_min=900, length_max=1100)
     assert 'Primary Keyword: "seo tools"' in prompt
     assert "Swedish (Svenska)" in prompt
-    assert "HARD minimum 900 words" in prompt
+    assert "Target 900-1100 words" in prompt
     assert "INTERNAL LINKING: SKIP" in prompt
     assert "DEFAULT WRITING STYLE" in prompt
     assert "(\u2014)" in prompt and "(\u2013)" in prompt

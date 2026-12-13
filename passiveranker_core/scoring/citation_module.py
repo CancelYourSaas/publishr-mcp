@@ -129,11 +129,13 @@ CITATION / AI-SEARCH STRUCTURE (plain HTML only):
 - Never use class, id, or data-* attributes on any tag.
 - Never invent statistics or studies. Prefer verifiable sources or qualitative guidance.
 - In the first 1\u20132 paragraphs, give a clear, standalone answer to the main query.
-- Optionally add an early H2 such as "Key takeaways" with a short ul of 3\u20135 bullets (plain tags only).
 
-SOURCES SECTION (required):
-- End the article with an H2 titled "Sources" (or the language equivalent).
-- Under it, a ul of 2\u20135 li items, each containing an <a href="https://...">Named source</a> to a real authority (gov, standards body, well-known org docs).
+SOURCES SECTION:
+- End the article with an H2 titled "Sources" (or the language equivalent) listing only sources the text actually
+  relies on: a ul of 2\u20135 li items, each an <a href="https://...">Named source</a>.
+- Use exact page URLs from RESEARCH when given; otherwise only pages you are certain exist (official homepages,
+  long-standing official pages). Links are checked after writing and dead ones are removed.
+- If the article uses no outside facts, leave the Sources section out and return "sources": [].
 - Also return JSON "sources": [{"name": "...", "url": "https://..."}, ...] matching those links.
 """
         )
@@ -151,7 +153,7 @@ CITATION / SOURCES: SKIP for this article.
             """
 FAQ SECTION (required for this article):
 - Before Sources (if any), add an H2 such as "Frequently asked questions" (or language equivalent).
-- 5\u20138 questions as H3 headings, each followed by a short p answer (about 40\u201380 words).
+- 4\u20136 questions as H3 headings (prefer the "People also ask" questions from RESEARCH), each followed by a short p answer (about 40\u201380 words).
 - First sentence of each answer must directly answer the question.
 - Do not invent numbers. Do not copy H2 titles word-for-word unless the FAQ answer is a tighter summary.
 - Also return JSON "faq": [{"question": "...", "answer": "..."}, ...] matching the HTML.

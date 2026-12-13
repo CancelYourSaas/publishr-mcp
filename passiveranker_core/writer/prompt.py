@@ -4,10 +4,15 @@ Article writing prompt, lifted from PassiveRanker's ArticleWriter as plain funct
 The prompt text is the product: change it here first, then let PassiveRanker pick it up.
 """
 
+import datetime
 import random
 from typing import Dict, List, Optional
 
+from passiveranker_core.scoring.ai_check import AI_PHRASES, AI_WORDS as _AI_WORDS
 from passiveranker_core.scoring.citation_module import citation_prompt_section
+
+# 'key' stays allowed in the prompt: the optional "Key takeaways" heading uses it.
+AI_WORDS = [w for w in _AI_WORDS if w != "key"]
 
 
 def calculate_link_targets(word_count: int, linking_config: Optional[Dict] = None) -> Dict:
@@ -81,6 +86,9 @@ def build_article_prompt(
     writing_style: Optional[Dict] = None,
     include_faq: bool = True,
     include_sources: bool = True,
+    research: Optional[Dict] = None,
+    include_takeaways: Optional[bool] = None,
+    today: Optional[datetime.date] = None,
 ) -> str:
     """
     Build the single prompt that makes an LLM write a complete article (JSON out).
@@ -90,8 +98,15 @@ def build_article_prompt(
     writing_style may set tone, formality, humor_level / cockiness / swear_words (numbers 0-10),
     and bad_words (merged with business_intelligence bad_words into the HARD BAN list).
     link_targets (see calculate_link_targets) is derived from the length band when omitted.
+    research is live search data from writer.research (top results, questions, related searches);
+    without it the model writes from memory and the prompt tells it to stay conservative.
+    include_takeaways forces the "Key takeaways" block on/off; None picks at random so a blog's
+    articles don't all share one skeleton.
     """
     secondary_keywords = secondary_keywords or []
+    today = today or datetime.date.today()
+    if include_takeaways is None:
+        include_takeaways = random.random() < 0.4
     available_internal_links = internal_links
     available_internal_images = internal_images
     if auto_linking and link_targets is None:
@@ -252,14 +267,13 @@ def build_article_prompt(
         style_section = """
 
 DEFAULT WRITING STYLE:
-  Tone: Professional, informative, engaging
-  Formality: Neutral to slightly casual
+  Tone: Plain, direct, knowledgeable (an experienced practitioner explaining to a smart friend)
+  Formality: Neutral to slightly casual, contractions are fine
   Emoji Usage: none (NO emojis in content)
-  Sentence Length: Varied (mix of short, medium, and long)
-  Paragraph Length: Medium (3-5 sentences)
-  Perspective: Third person or second person (you/your)
-  Pacing: Moderate
-  Use of Lists: Often (for readability)
+  Sentence Length: Varied, including some very short sentences
+  Paragraph Length: Short (1-4 sentences)
+  Perspective: Second person (you/your) to the reader
+  Use of Lists: Only for real lists (steps, options, criteria); reasoning stays in prose
 """
     
     # Internal Links Section - Only when we have REAL URLs from sitemap
@@ -327,8 +341,9 @@ Good examples:
 
 Rules:
 - Only link when citing a specific source, organization, or authoritative reference
-- Use real, verifiable URLs from known organizations (Wikipedia is allowed)
-- Government sites (.gov), official boards, WHO, UNESCO, etc. are preferred
+- {"Prefer the exact page URLs listed under RESEARCH below; they are known to exist." if research_has_urls(research) else "Link only to pages you are certain exist: an organization's homepage or a long-standing official page. Never guess a deep URL."}
+- Government sites (.gov), official boards, standards bodies and well-known organizations are preferred
+- Every link is checked after writing and dead links are removed, so a guessed URL just disappears
 - If you can't find {external_target} genuinely useful citations, use fewer - never force links
 - Never link random generic words to unrelated sites
 - Never use example.com or placeholder URLs
@@ -431,6 +446,8 @@ Return format in JSON:
     "featured_image_query": "Broad, visually striking search query for hero image in ENGLISH (e.g. 'african sunset savanna panorama' not 'specific village market')"""
     
     json_format += "\n}}"
+    # json_format is spliced into the final f-string as a value, so its doubled braces would reach the model.
+    json_format = json_format.replace("{{", "{").replace("}}", "}")
     
     # Build content restrictions
     content_restrictions = """
@@ -438,7 +455,7 @@ CONTENT RESTRICTIONS:
 - No YouTube videos, video embeds, iframes, or video sections
 - No <img> tags, <figure> tags, or image HTML in the article content
 - No fake/example image URLs, no Wikimedia/Wikipedia image URLs
-- Only clean HTML: h1, h2, h3, p, ul, ol, li, strong, em, a tags (no class, id, or data-* attributes)
+- Only clean HTML: h1, h2, h3, p, ul, ol, li, strong, em, a, table, thead, tbody, tr, th, td tags (no class, id, style, or data-* attributes)
 - Outbound links should be written directly in the HTML content
 - Images will be injected programmatically after generation"""
 
@@ -446,6 +463,14 @@ CONTENT RESTRICTIONS:
         include_faq=include_faq,
         include_sources=include_sources,
     )
+    takeaways_line = (
+        '- After the opening answer, add an H2 "Key takeaways" (or the language equivalent) with 3-5 short bullets'
+        if include_takeaways
+        else '- Do NOT add a "Key takeaways" or summary block'
+    )
+    research_section = research_prompt_section(research)
+    banned_words = ", ".join(AI_WORDS)
+    banned_phrases = ", ".join(f'"{p}"' for p in AI_PHRASES if len(p) > 4)
 
     # Image shortcodes (only when the caller resolves them after writing)
     if auto_images_stock:
@@ -480,102 +505,142 @@ Example placement:
 {{image:elephant herd crossing river}}
 <p>Next paragraph...</p>"""
 
-    return f"""Generate a complete, SEO-optimized article with linking and image suggestions.
+    return f"""Write a complete article that deserves to rank: accurate, specific, and useful to the person searching.
+
+Today's date: {today.isoformat()}. When a year is needed, use {today.year}; never present an earlier year as current.
 
 {keyword_section}
 {context_section}{intelligence_section}{style_section}{extra_instructions}{language_instruction}
+{research_section}
 {content_restrictions}
 
+TRUTHFULNESS (overrides every other instruction, including word count):
+- Facts about the business: state only what the business details above say. Never invent years in business,
+  numbers of customers or projects, team size, locations, equipment, services, results, awards, reviews,
+  testimonials or case studies. If the details don't say it, don't claim it.
+- Opinions and advice can be in the first person ("I'd start with...", "we'd skip this"). Experiences and results
+  can't: never write "we've helped", "in our experience", "our customers" or "I've seen" unless the details above
+  say so. Everywhere else, talk to the reader ("you").
+- Statistics: use a number only if it appears under RESEARCH, or it is a well-known figure you can attribute to a
+  named primary source (the organization and what it measured). Never write "studies show", "research suggests",
+  "experts say", "industry data" or "according to surveys" without naming the source.
+- Prices, costs and local figures: give typical ranges as rough estimates, say they are estimates and what moves
+  them. Never present an estimate as a local fact or as the business's own pricing unless the details above say so.
+- No invented quotes, people, companies or events. Hypothetical examples are good when framed as hypothetical
+  ("Say you run a shop with 200 customers...").
+- If you're unsure a fact is true, leave it out. A shorter true article beats a padded one.
+
 CONTENT REQUIREMENTS:
-- HARD minimum {length_min} words in the HTML body (count words; drafts under {length_min} fail QA). Prefer ~{length_min + 150} words so you clear the floor.
-- Soft max around {length_max} words
-- Each H2 section needs multiple paragraphs (not one thin paragraph)
-- Tone: {resolved_tone} (keep this voice throughout; do not default to generic marketing hype)
-- Ground every section in the company description, audience, and brand voice above. Do not write a keyword-only article that could be about any brand.
-- Current 2026 trends and insights
-- Actionable tips, strategies, and real-world examples
-- Optimized for featured snippets and voice search
-- Varied sentence lengths and natural language patterns
-- Rhetorical questions and direct reader engagement when they fit the Tone
+- Target {length_min}-{length_max} words in the HTML body (drafts under {length_min} fail QA). Reach the length with
+  substance (steps, examples, trade-offs, answers to real questions), never with filler or repetition.
+- Tone: {resolved_tone}. No marketing hype.
+- Ground the article in the business details above where they genuinely help the reader, without turning it into an ad.
+  At most one short, natural mention of how the business helps, near the end.
+- Include at least: one worked example with concrete numbers (hypothetical, framed as such, and never
+  called real data, a real cohort or a real client, in its heading or text), one common mistake or
+  misconception and why it's wrong, and one honest limit ("this won't help if...", "skip this when..."). Work them
+  into the sections where they belong. Never give them their own headings like "Worked Example", "Common Mistake",
+  "When X Won't Help" or "Final Thoughts".
+- Have a point of view: recommend, say what you'd pick and why, and when the other option is better.
 
-SEO OPTIMIZATION - LONGTAIL KEYWORD STRATEGY:
-PRIMARY KEYWORD: "{keyword}"
-- Target density: 0.5-1.0% of total words (natural, not forced)
-  * For 1200 words: 6-12 exact occurrences
-  * For 1500 words: 7-15 exact occurrences  
-  * For 1800 words: 9-18 exact occurrences
+OPENING:
+- The first two sentences answer the query directly and could be quoted on their own.
+- Use the primary keyword (or a natural variant) once in the first 100 words, worked into a real sentence.
+- Never open with a question, a dictionary definition, "If you're looking for", "Are you", "In this guide",
+  "In this article", or a scene-setting line about how hard or important the topic is.
+{takeaways_line}
 
-CRITICAL PLACEMENT (exact match required):
-1. Title/H1: Place "{keyword}" at the BEGINNING of title (exact match)
-   Example: "{keyword.title()}: Complete Guide 2026"
-   IMPORTANT: Use proper title case - capitalize first letter of each major word
-2. Introduction: Use exact phrase in first or second sentence
-   Example: "Are you looking for {keyword} but unsure where to start?"
-3. One H2 heading: Include exact phrase naturally
-   Example: "How to Find {keyword.title()}"
-4. Image alt text: If relevant to image content
-   Example: alt="Couple on safari during {keyword}"
-5. Meta description: Include exact phrase with CTA
+STRUCTURE (choose what the search intent needs; don't force a template):
+- Exactly one H1 containing the primary keyword. 4-7 H2 sections. Use H3s where a section has real sub-parts
+  (at least 2 H3s in total). Sections can differ in length; not every H2 needs H3s.
+- Cost or price queries: lead with the typical range, then a <table> of cost by option or size, then what drives
+  the price and how to save.
+- "Best X", "X vs Y" or alternatives: how to choose first (criteria), then the options with honest pros, cons and
+  who each suits. A comparison <table> helps.
+- How-to queries: numbered steps, each with the reason behind it.
+- Explainers: the answer, then how it works, then what to do with it.
+- Use 1-2 H2s phrased the way people actually ask (prefer the "People also ask" wording when given).
+- Don't end with a summary or a "Conclusion" heading. End with the next concrete step for the reader.
 
-SECONDARY KEYWORDS (if provided):
-- Weave naturally throughout article where contextually relevant
-- Use in H2/H3 headings, body paragraphs, and lists
-- Don't force - only use where they fit naturally
+SEO (our scorer checks these):
+- Title: 45-60 characters, natural and specific, primary keyword (exact phrase) near the front. Promise something
+  concrete (a range, a number, a decision). Never use "Complete Guide", "Ultimate Guide", "Expert Guide",
+  "Everything You Need to Know", "Tips and Tricks" or a trailing colon-subtitle formula.
+- Add a year to the title only if the topic changes year to year (prices, rankings, laws). Never as a suffix in
+  parentheses, never a date or timestamp.
+- Meta description: 120-160 characters, includes the primary keyword, says what the reader gets.
+- Primary keyword (exact phrase) in the title, the H1, the first 100 words and at least one H2. After that, use
+  it about once per 200 words and natural variants otherwise. Never twice in one sentence.
+- Secondary keywords: only where they fit naturally.
+- 5-8 related terms in "related_keywords".
+- Proper title case in headings (keep articles and short prepositions lowercase unless first) unless the writing
+  style says otherwise.
 
-GENERAL SEO (must match scorer or draft will need a rewrite):
-- Title: 45-60 characters, primary keyword at the START (exact phrase). Example length matters: "Startup Directories" alone is TOO SHORT.
-- Meta description: 120-160 characters, include primary keyword and a clear CTA
-- Exactly one H1 that contains the primary keyword
-- At least 4 H2 sections; at least 2 H3 subsections total
-- Put primary keyword in the first ~100 words AND in at least one H2
-- Keyword density soft target 0.5-1.2% (natural, never stuffing)
-- Never append dates like (2026-04-29) to the title
-- Never append any parenthesized date, publish date, timestamp, or scheduling note at the end of the title
-- If a year is useful, integrate it naturally into the title itself, never as a suffix in parentheses
-- 5-8 semantic/LSI keywords related to primary keyword
-- Use synonyms and variations after reaching target density
-
-AI SEARCH / ANSWER ENGINES (Google AI Overviews, ChatGPT, Perplexity-style):
-- Open with a clear, citable answer to the main query in the first 2 paragraphs (not a long teaser)
-- Prefer concrete facts, numbers, steps, and named entities over vague claims
-- Include at least one scannable list (ul/ol) of steps, tips, or criteria answer engines can quote
-- Use 1-2 H2s phrased as real questions readers ask (How / What / Why / When) when natural
-- Cite 1-3 authoritative external sources with real URLs where claims need backing
-- Write so a short excerpt stands alone without the rest of the page
+AI SEARCH / ANSWER ENGINES (Google AI Overviews, ChatGPT, Perplexity):
+- Short passages that stand alone: each H2 section starts with a sentence that answers its heading.
+- Concrete facts, numbers, steps and named entities beat vague claims.
+- At least one list or table an answer engine can quote.
 {citation_section}
 
-HEADING CAPITALIZATION:
-- ALL headings (H1, H2, H3) must use proper title case
-- Capitalize the first letter of each major word (nouns, verbs, adjectives, adverbs)
-- Keep articles, prepositions, and conjunctions lowercase (unless first word)
-- Example: "Billiga Resor Till Afrika: Din Guide Till Episka Äventyr 2025"
-- NOT: "billiga resor till afrika: Din Guide till Epic Äventyr 2025"
-- Exception: If writing style explicitly specifies lowercase headings, follow that instead
-
-STRUCTURE:
-- H1: Main title with primary keyword at the beginning (proper title case)
-- 4-6 H2 sections covering different aspects (proper title case)
-- 2-3 H3 subsections under each H2 (proper title case)
-- Introduction with hook and primary keyword in first 100 words
-- Conclusion with primary keyword and call-to-action
-- Bullet points and numbered lists for readability
-
-HUMAN-LIKE WRITING:
-- Vary sentence structures (short, medium, long)
-- Conversational transitions and connectors
-- Contractions and informal language where appropriate
-- Emotional undertones and personality
-- Industry-specific jargon used naturally
-- NEVER use em dashes (\u2014) or en dashes (\u2013). Use commas, periods, colons, or a regular hyphen (-) only
-- Never write the Unicode characters U+2014 or U+2013
-- Write like a knowledgeable human, not an AI
-- Avoid stock AI phrases: "delve into", "landscape", "moreover", "furthermore", "in today's world", "it's worth noting", "unlock the potential"
-- Prefer concrete numbers, examples, and opinions over generic filler
-- Before returning the JSON, self-check the title and rewrite it if it contains any trailing date or parenthesized time marker
-- Self-check content and replace any em/en dashes before returning
+SOUND LIKE A PERSON WHO HAS DONE THIS:
+- Plain words. Mix sentence lengths, including some very short ones. Contractions are fine.
+- A human voice has texture. Across the article use: a few asides in parentheses, some questions the reader would
+  really ask (answered with substance, not with a one-word reveal), the odd semicolon, sentences that start with
+  "But" or "So", and plain opinions ("I'd pick the cheaper one"). If the writing style asks for formal or
+  third-person copy, keep the questions, asides and opinions but drop "I", contractions and casual openers.
+- Cut any sentence that only restates its heading or the previous sentence.
+- Say what things are, not what they aren't: no "X, not Y", "not X but Y", "it isn't X, it's Y", "isn't the
+  problem", "the real problem is". Write the positive claim directly.
+- Lists of three are the commonest AI tell. Use two or four items unless there are exactly three real things.
+- Never use these words: {banned_words}
+- Never use these phrases: {banned_phrases}
+- Avoid these patterns: several sentences in a row starting the same way; rhetorical questions like "The catch?"
+  or "Sound familiar?"; rows of short dramatic fragments; "Let's..."; "Here's the thing"; "The good news is";
+  "The truth is"; "At the end of the day"; "Why X matters (more than ever)"; "game-changer"; "the secret".
+- NEVER use em dashes (—) or en dashes (–). Use commas, periods, colons or a plain hyphen (-).
+- Before returning, re-read the title and content: remove any trailing date, any dash character, and any
+  claim about the business that the details above don't support.
 {internal_links_section}{outbound_links_section}{internal_images_section}
 Language: Write ONLY in {language_name}. No English text if the language is not English.
 
 Return ONLY valid JSON in this exact format:
 {json_format}
 """
+
+
+def research_has_urls(research: Optional[Dict]) -> bool:
+    return bool(research and any(r.get("url") for r in research.get("results") or []))
+
+
+def research_prompt_section(research: Optional[Dict]) -> str:
+    """RESEARCH block from writer.research output. Empty research says so, so the model stays conservative."""
+    if not research or not (research.get("results") or research.get("questions")):
+        return (
+            "\nRESEARCH: none available for this article. Write from what you know for certain and keep "
+            "statistics to well-known, attributable figures."
+        )
+    lines = ["", "RESEARCH (live Google results for this keyword, fetched today):"]
+    results = [r for r in research.get("results") or [] if r.get("title")][:8]
+    if results:
+        lines.append("Top-ranking pages:")
+        for i, r in enumerate(results, 1):
+            snippet = (r.get("snippet") or "").strip()
+            lines.append(f"{i}. {r['title']} ({r.get('url', '')})" + (f"\n   Snippet: {snippet[:240]}" if snippet else ""))
+            headings = [h for h in r.get("headings") or [] if h][:12]
+            if headings:
+                lines.append("   Its sections: " + " | ".join(h[:80] for h in headings))
+    questions = [q for q in research.get("questions") or [] if q][:8]
+    if questions:
+        lines.append("People also ask:")
+        lines.extend(f"- {q}" for q in questions)
+    related = [r for r in research.get("related") or [] if r][:10]
+    if related:
+        lines.append("Related searches: " + ", ".join(related))
+    lines.append(
+        "Use this research to:\n"
+        "- Cover the subtopics most top pages share, so the article is complete.\n"
+        "- Add what they lack: a clearer direct answer, a worked example, a decision rule, a missing subtopic.\n"
+        "- Answer the 'People also ask' questions (as H2s or in the FAQ), keeping their wording.\n"
+        "- Cite the pages above by their exact URLs when you use a fact from their snippet. Never copy their wording."
+    )
+    return "\n".join(lines)

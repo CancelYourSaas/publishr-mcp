@@ -17,6 +17,7 @@ from passiveranker_core.scoring import ai_check as ai_check_mod
 from passiveranker_core.scoring.citation_module import should_include_faq
 from passiveranker_core.scoring.seo_scorer import analyze_seo, as_dict, keyword_occurrence_count
 from passiveranker_core.writer import writer
+from passiveranker_core.writer.research import build_research
 from passiveranker_core.writer.prompt import build_article_prompt
 
 mcp = FastMCP("publishr")
@@ -159,9 +160,20 @@ def write_article(
     non-OpenAI providers (e.g. https://api.deepseek.com) and optionally PUBLISHR_LLM_MODEL.
     Without a key this returns an error: use article_brief instead and write the article yourself.
 
+    With PUBLISHR_DATAFORSEO_LOGIN and PUBLISHR_DATAFORSEO_PASSWORD set, the article is grounded in
+    live Google results (top pages, their sections, "People also ask"); about $0.002 per article.
+
     Returns title, slug, meta_description, content (HTML), seo_score, seo (score breakdown with
-    issues), faq, sources, related_keywords and warnings. Arguments are the same as article_brief.
+    issues), faq, sources, related_keywords, ai_check and warnings. Arguments are the same as article_brief.
     """
+    research, research_warning = None, None
+    dfs_login, dfs_password = os.getenv("PUBLISHR_DATAFORSEO_LOGIN"), os.getenv("PUBLISHR_DATAFORSEO_PASSWORD")
+    if dfs_login and dfs_password:
+        try:
+            research = build_research(keyword.split(",")[0].strip(), login=dfs_login, password=dfs_password,
+                                      language_code=language)
+        except Exception as exc:  # research is optional: write from memory and say so
+            research_warning = f"Research skipped: {exc}"
     try:
         result = writer.write_article(
             keyword,
@@ -172,9 +184,12 @@ def write_article(
             business_context=business_context,
             writing_style=writing_style,
             internal_links=internal_links,
+            research=research,
         )
     except Exception as exc:
         return _error(exc, writer._llm_env("API_KEY") or "")  # the key actually used, new or legacy name
+    if research_warning:
+        result["warnings"] = [research_warning] + list(result.get("warnings") or [])
     return {"ok": True, **result}
 
 

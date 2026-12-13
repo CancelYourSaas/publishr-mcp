@@ -44,7 +44,10 @@ claude mcp add publishr \
 
 No LLM key is needed for the default flow: `article_brief` hands the writing brief to your host model.
 `write_article` needs `PUBLISHR_LLM_API_KEY` (an OpenAI key, or a key for any OpenAI-compatible provider
-together with `PUBLISHR_LLM_BASE_URL`). `PUBLISHR_LLM_MODEL` is optional.
+together with `PUBLISHR_LLM_BASE_URL`). `PUBLISHR_LLM_MODEL` is optional. It drafts the article, rewrites
+sentences that read as AI-written, and removes outbound links that point at pages that don't exist.
+Set `PUBLISHR_DATAFORSEO_LOGIN` and `PUBLISHR_DATAFORSEO_PASSWORD` (your DataForSEO API login) to ground each
+article in live Google results: the top pages, their sections and "People also ask" (about $0.002 per article).
 Publishing needs the credentials of the platform you use (see below). Scoring and the AI-writing check need nothing.
 
 Optional: set `PUBLISHR_DETECT=1` to let `ai_check(use_models=True)` run local detector models
@@ -104,7 +107,7 @@ The `plugin/` folder is a Claude plugin bundle (`plugin/.claude-plugin/plugin.js
 
 The plugin folder is not part of the npm package and adds no hooks, commands or settings of its own.
 
-What it runs and contacts. The plugin runs the npm package above; on first start uv installs the Python dependencies from PyPI. Scoring and the AI-writing check run locally; with `PUBLISHR_DETECT=1` the optional model check downloads about 1.7 GB of models from Hugging Face. The server contacts only what you configure, and only when a tool is called: `publish_article` and `wordpress_publish` send the article (title, HTML, images, categories and tags) to your WordPress, Ghost, Notion, Shopify, HubSpot or webhook endpoint with the credentials you set in environment variables or pass as tool arguments, and save a draft unless you ask for `publish`; images referenced in the article are fetched from their URLs; `write_article` sends its prompt to the OpenAI-compatible endpoint in `PUBLISHR_LLM_BASE_URL` (default api.openai.com) and needs `PUBLISHR_LLM_API_KEY`. The server keeps no data of its own on disk and has no telemetry.
+What it runs and contacts. The plugin runs the npm package above; on first start uv installs the Python dependencies from PyPI. Scoring and the AI-writing check run locally; with `PUBLISHR_DETECT=1` the optional model check downloads about 1.7 GB of models from Hugging Face. The server contacts only what you configure, and only when a tool is called: `publish_article` and `wordpress_publish` send the article (title, HTML, images, categories and tags) to your WordPress, Ghost, Notion, Shopify, HubSpot or webhook endpoint with the credentials you set in environment variables or pass as tool arguments, and save a draft unless you ask for `publish`; images referenced in the article are fetched from their URLs; `write_article` sends its prompt to the OpenAI-compatible endpoint in `PUBLISHR_LLM_BASE_URL` (default api.openai.com) and needs `PUBLISHR_LLM_API_KEY`; it then requests each outbound link in the draft once to drop dead ones, and with the DataForSEO variables set it sends the keyword to api.dataforseo.com and fetches up to five of the top-ranking pages to read their headings. The server keeps no data of its own on disk and has no telemetry.
 
 ## Try it on Glama
 
