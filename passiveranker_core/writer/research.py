@@ -69,18 +69,22 @@ def fetch_serp_dataforseo(
     language_code: str = "en",
     depth: int = 10,
     timeout: int = 30,
+    tag: str = "",
 ) -> Dict:
     """One live Google SERP call. Raises on HTTP or API errors so the caller can log the spend."""
+    task = {
+        "keyword": keyword,
+        "location_name": location_name,
+        "language_code": language_code,
+        "depth": depth,
+        "device": "desktop",
+    }
+    if tag:  # DataForSEO echoes it back; lets several products share one key and still split the spend
+        task["tag"] = tag
     resp = requests.post(
         DATAFORSEO_SERP_URL,
         auth=(login, password),
-        json=[{
-            "keyword": keyword,
-            "location_name": location_name,
-            "language_code": language_code,
-            "depth": depth,
-            "device": "desktop",
-        }],
+        json=[task],
         timeout=timeout,
     )
     resp.raise_for_status()
@@ -154,10 +158,11 @@ def build_research(
     location_name: str = "United States",
     language_code: str = "en",
     with_headings: bool = True,
+    tag: str = "",
 ) -> Dict:
     """SERP data plus page outlines, in the shape research_prompt_section expects."""
     research = fetch_serp_dataforseo(
-        keyword, login=login, password=password, location_name=location_name, language_code=language_code
+        keyword, login=login, password=password, location_name=location_name, language_code=language_code, tag=tag
     )
     if with_headings and research["results"]:
         outlines = fetch_headings([r["url"] for r in research["results"]])
