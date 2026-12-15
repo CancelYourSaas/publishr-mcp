@@ -70,13 +70,14 @@ def _slugify(title: str) -> str:
 
 
 def _scrub_banned_phrases(text: str, banned: List[str]) -> str:
-    """Remove exact banned phrases (case-insensitive) left by the model."""
+    """Remove banned words and phrases (case-insensitive, whole words) left by the model."""
     if not text or not banned:
         return text
     out = text
     for phrase in banned:
         if phrase:
-            out = re.sub(re.escape(phrase), "", out, flags=re.IGNORECASE)
+            # Whole words only: "cheap" must not eat the start of "cheaper" (left "is er than").
+            out = re.sub(rf"(?<![\w-]){re.escape(phrase)}(?![\w-])", "", out, flags=re.IGNORECASE)
     return re.sub(r"[ \t]{2,}", " ", out)
 
 
